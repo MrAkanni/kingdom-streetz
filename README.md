@@ -79,3 +79,8 @@ Online play uses MQTT over secure WebSockets, through the free public EMQX broke
 
 ## Tech
 HTML and JavaScript modules with [Three.js](https://threejs.org) (r170, vendored in `lib/`). There's no build step, so it runs on any static host, including GitHub Pages.
+
+## Art credits
+
+- Cars, boats and ships: [Kenney](https://www.kenney.nl) Car Kit and Watercraft Pack (CC0)
+- Realistic downtown buildings: [Quaternius](https://quaternius.com) Downtown City MegaKit, free version (CC0)

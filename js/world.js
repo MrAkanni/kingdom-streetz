@@ -1,5 +1,6 @@
 // Kingdom Streetz — builds the 3D city and drives the sky / day-night cycle
 import * as THREE from 'three';
+import { KIT, CITY_PREFABS } from './kit.js';
 import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
 import { T, NB, MW, MH, SIZE, R, SW, GR, BL, TR, PZ, FN, MUD, WA, WH, ROADS, CENTERS, roadIdx, map, getT, buildings, landmarks, pens, ponds, signs, treeTiles } from './config.js';
 import { mat, makeLabel, glowTexture } from './models.js';
@@ -226,7 +227,33 @@ export function buildWorld(scene, quality) {
     const chx = cx + (along ? L * 0.25 : Wd2 * 0.3), chz = cz + (along ? Wd2 * 0.3 : L * 0.25); spireGeos.push(new THREE.BoxGeometry(0.8, rh + 1.2, 0.8).translate(chx, y + (rh + 1.2) / 2, chz));
     return rh;
   };
+  // realistic buildings from the downtown pack, fitted to lots that face a street
+  const kitInst = {}; let kitLeft = KIT.city ? (quality.city || 0) : 0;
+  const placeKit = b => {
+    const bx = Math.floor((b.x - 2) / 12), by = Math.floor((b.y - 2) / 12), ox = 2 + 12 * bx, oy = 2 + 12 * by;
+    const sides = [];
+    if (b.y + b.h === oy + 9) sides.push(0); if (b.y === oy + 1) sides.push(Math.PI); if (b.x + b.w === ox + 9) sides.push(Math.PI / 2); if (b.x === ox + 1) sides.push(-Math.PI / 2);
+    if (!sides.length || b.floors < 4) return false;
+    const rot = sides[Math.floor(Math.random() * sides.length)], across = Math.abs(Math.sin(rot)) > 0.5;
+    const FW = (across ? b.h : b.w) * T - 1.2, D = (across ? b.w : b.h) * T - 1.2; // frontage and depth in metres
+    let best = null, bs = 1e9;
+    for (const name of Object.keys(KIT.city).filter(n => n.startsWith('Building'))) {
+      const pf = KIT.city[name]; if (!pf) continue;
+      const sx = FW / pf.size.x, sz = D / pf.size.z, r = sx / sz; if (r < 0.62 || r > 1.6 || sx < 0.5 || sx > 1.7) continue;
+      const sy = (sx + sz) / 2, score = Math.abs(Math.log(r)) * 0.6 + Math.abs(Math.log(sy)) * 1.4 + Math.abs(pf.size.y * sy - b.floors * 3.5) / 45 + Math.random() * 0.5;
+      if (score < bs) { bs = score; best = { name, sx, sy, sz, pf }; }
+    }
+    if (!best) return false;
+    const { pf, sx, sy, sz } = best, ctr = pf.box.getCenter(new THREE.Vector3());
+    const m = new THREE.Matrix4().makeTranslation(b.x * T + b.w * T / 2, 0.18, b.y * T + b.h * T / 2)
+      .multiply(new THREE.Matrix4().makeRotationY(rot)).multiply(new THREE.Matrix4().makeScale(sx, sy, sz))
+      .multiply(new THREE.Matrix4().makeTranslation(-ctr.x, -pf.box.min.y, -ctr.z));
+    (kitInst[best.name] = kitInst[best.name] || []).push(m);
+    (W.kitSpots = W.kitSpots || []).push({ x: b.x * T + b.w * T / 2, z: b.y * T + b.h * T / 2, rot, name: best.name });
+    b.kit = true; b.style = 'kit'; return true;
+  };
   for (const b of buildings) {
+    if (kitLeft > 0 && b.floors >= 4 && Math.random() < 0.6 && placeKit(b)) { kitLeft--; continue; }
     const w = b.w * T - 0.6, d = b.h * T - 0.6;
     b.style = b.floors >= 10 ? (Math.random() < 0.65 ? 'glass' : 'concrete') : (Math.random() < 0.5 ? 'brick' : 'concrete');
     col.set(b.style === 'brick' ? BRICKS[Math.floor(Math.random() * BRICKS.length)] : b.style === 'glass' ? GLASS[Math.floor(Math.random() * GLASS.length)] : b.col);
@@ -293,6 +320,15 @@ export function buildWorld(scene, quality) {
   addMerged(balcGeos, mat('#cfc8bb', { roughness: 0.85 })); addMerged(railGeos, mat('#2d2f33', { metalness: 0.5, roughness: 0.5 })); addMerged(tankGeos, mat('#6b4a2f', { roughness: 0.9 }));
   const roofMesh = new THREE.Mesh(mergeGeometries(roofGeos.map(strip)), mat('#8f8a84')); roofMesh.castShadow = true; roofMesh.receiveShadow = true; S.add(roofMesh);
 
+  for (const name in kitInst) {
+    const list = kitInst[name], pf = KIT.city[name], tmp = new THREE.Matrix4();
+    for (const part of pf.parts) {
+      const im = new THREE.InstancedMesh(part.geo, part.mat, list.length);
+      list.forEach((m, i) => im.setMatrixAt(i, tmp.multiplyMatrices(m, part.local)));
+      im.castShadow = !!quality.shadows; im.receiveShadow = true; im.computeBoundingSphere(); S.add(im);
+    }
+  }
+  W.kitBuildings = Object.values(kitInst).reduce((a, l) => a + l.length, 0);
   /* ---------- landmarks ---------- */
   W.stained = []; W.lmFacades = [];
   for (const L of landmarks) buildLandmark(S, L, W);
@@ -619,6 +655,7 @@ function buildDetails(S, W, inst) {
     awnGeos.push(out(aw, 0.72, 3.15));
   };
   for (const b of buildings) {
+    if (b.kit) continue;
     const bx = Math.floor((b.x - 2) / 12), by = Math.floor((b.y - 2) / 12), ox = 2 + 12 * bx, oy = 2 + 12 * by;
     const x0 = b.x * T + 0.3, x1 = (b.x + b.w) * T - 0.3, z0 = b.y * T + 0.3, z1 = (b.y + b.h) * T - 0.3, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
     if (b.y === oy + 1 && Math.random() < 0.75) face(cx, z0, Math.PI, x1 - x0, b);

@@ -321,7 +321,7 @@ export function animateHuman(g, speed, dt) {
   B.handL.rotation.set(0, 0, 0); B.handR.rotation.set(0, 0, 0);
   // ---- jumping: tuck on the way up, legs reach for the ground on the way down, squash on landing
   u.airW = (u.airW || 0) + ((u.inAir ? 1 : 0) - (u.airW || 0)) * Math.min(1, dt * (u.inAir ? 16 : 10));
-  if (u.wasAir && !u.inAir) u.landT = Math.min(0.26, 0.12 + Math.max(0, -(u.vy || 0)) * 0.02);
+  if (u.wasAir && !u.inAir) u.landT = Math.min(0.26, 0.14 + Math.max(0, -(u.vy || 0)) * 0.025);
   u.wasAir = u.inAir;
   const aw = u.airW;
   if (aw > 0.01 && !u.sit) {
@@ -334,6 +334,29 @@ export function animateHuman(g, speed, dt) {
     B.upperArmL.rotation.x += (0.45 + 0.4 * dn - B.upperArmL.rotation.x) * aw; B.upperArmR.rotation.x += (-0.45 - 0.4 * dn - B.upperArmR.rotation.x) * aw;
     mix(B.upperArmL, 'z', 1.5 * up + 0.4 * dn); mix(B.upperArmR, 'z', 1.1 * up + 0.2 * dn);
     mix(B.foreArmL, 'z', 0.7 * up + 0.3); mix(B.foreArmR, 'z', 0.9 * up + 0.3);
+    // running jump: a long stride in the air, leaning into it, arms swinging opposite
+    const k = Math.min(1, (u.airSp || 0) / 7) * aw;
+    if (k > 0.01) {
+      B.thighL.rotation.z += 0.55 * k; B.shinL.rotation.z -= 0.25 * k; B.thighR.rotation.z -= 0.55 * k; B.shinR.rotation.z -= 0.75 * k;
+      B.spine.rotation.z -= 0.2 * k; B.upperArmL.rotation.z -= 0.9 * k; B.upperArmR.rotation.z += 0.9 * k; B.foreArmR.rotation.z += 0.4 * k;
+    }
+    // gentle sway so the pose is never frozen
+    B.chest.rotation.y += Math.sin(t * 5) * 0.05 * aw; B.head.rotation.z += (up * 0.12 - dn * 0.15) * aw;
+  }
+  // crouch just before take-off
+  if (u.crouch && !u.sit) {
+    B.hips.position.y -= 0.14; B.thighL.rotation.z += 0.8; B.thighR.rotation.z += 0.8; B.shinL.rotation.z -= 1.35; B.shinR.rotation.z -= 1.35;
+    B.footL.rotation.z += 0.55; B.footR.rotation.z += 0.55; B.spine.rotation.z -= 0.3; B.neck.rotation.z += 0.15;
+    B.upperArmL.rotation.z = -0.7; B.upperArmR.rotation.z = -0.7; B.foreArmL.rotation.z = 0.4; B.foreArmR.rotation.z = 0.4;
+  }
+  // front flip on a double jump: tuck tight and roll forward around the hips
+  if (u.flipT !== undefined && u.flipT !== null) {
+    u.flipT += dt; const d = 0.6, p = Math.min(1, u.flipT / d), e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2, th = -Math.PI * 2 * e, tuck = Math.sin(p * Math.PI);
+    B.thighL.rotation.z += 1.4 * tuck; B.thighR.rotation.z += 1.4 * tuck; B.shinL.rotation.z -= 2.0 * tuck; B.shinR.rotation.z -= 2.0 * tuck;
+    B.spine.rotation.z -= 0.45 * tuck; B.neck.rotation.z -= 0.3 * tuck;
+    B.upperArmL.rotation.z = 0.9 * tuck; B.upperArmR.rotation.z = 0.9 * tuck; B.foreArmL.rotation.z = 1.4 * tuck; B.foreArmR.rotation.z = 1.4 * tuck;
+    const h = 0.95, b = u.body; b.rotation.z = th; b.position.x = h * Math.sin(th); b.position.y = h * (1 - Math.cos(th));
+    if (p >= 1 || !u.inAir) { u.flipT = null; b.rotation.z = 0; b.position.x = 0; b.position.y = 0; }
   }
   if (u.landT > 0 && !u.sit) {
     u.landT -= dt; const k = Math.sin(Math.max(0, u.landT) / 0.26 * Math.PI) * 1;

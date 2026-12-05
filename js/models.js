@@ -1,6 +1,8 @@
 // Kingdom Streetz — models, sprites and markers
 import * as THREE from 'three';
 import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
+import { KIT, KIT_CARS, loadKit, makeKitCar, makeKitBoat } from './kit.js';
+await loadKit();
 import { makeHuman, animateHuman, lieDown } from './human.js';
 
 const matCache = new Map();
@@ -136,6 +138,12 @@ const redMat = new THREE.MeshStandardMaterial({ color: '#d62828', roughness: 0.5
 /** Shaped, clear-coated car facing +x. */
 export function makeCar(color, type = 'sedan') {
   if (type === 'boat') return makeBoat(color);
+  if (KIT.ok && KIT_CARS[type]) {
+    const head = new THREE.MeshStandardMaterial({ color: '#fffbe8', emissive: '#fff2b0', emissiveIntensity: 0.3, roughness: 0.2 });
+    const tail = new THREE.MeshStandardMaterial({ color: '#8a0f12', emissive: '#ff1a1a', emissiveIntensity: 0.3, roughness: 0.3 });
+    const bar = type === 'ambulance' || type === 'police' ? new THREE.MeshStandardMaterial({ color: '#ff4040', emissive: '#ff2020', emissiveIntensity: 1.2 }) : null;
+    return makeKitCar(type, color, { head, tail, bar, paint: null });
+  }
   if (!CAR_SPECS[type]) type = 'sedan';
   const s = CAR_SPECS[type] || CAR_SPECS.sedan, parts = carParts(type);
   const g = new THREE.Group();

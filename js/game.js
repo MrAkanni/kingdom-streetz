@@ -31,9 +31,9 @@ const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ==
 const weakDevice = (navigator.deviceMemory && navigator.deviceMemory <= 3) || (isTouch && (navigator.hardwareConcurrency || 8) <= 4) || (isTouch && /Android|HarmonyOS|HUAWEI/i.test(navigator.userAgent) && (navigator.deviceMemory || 4) < 8);
 const settings = Object.assign({ quality: weakDevice ? 'low' : isTouch ? 'medium' : 'high', sound: true, radio: true, time: 'cycle', music: 0.5, footMusic: true, station: 'fm', snow: true }, store.get('ks-settings', {}));
 const PRESETS = {
-  low: { shadows: false, shadowSize: 1024, pr: 1, peds: 34, cars: 14, view: 80, aa: false, bloom: false, grass: 0 },
-  medium: { shadows: true, shadowSize: 1024, pr: Math.min(1.5, devicePixelRatio || 1), peds: 62, cars: 22, view: 110, aa: true, bloom: false, grass: 4000 },
-  high: { shadows: true, shadowSize: 2048, pr: Math.min(2, devicePixelRatio || 1), peds: 92, cars: 32, view: 160, aa: true, bloom: true, grass: 10000, ao: true },
+  low: { shadows: false, shadowSize: 1024, pr: 1, peds: 34, cars: 14, view: 80, aa: false, bloom: false, grass: 0, city: 0 },
+  medium: { shadows: true, shadowSize: 1024, pr: Math.min(1.5, devicePixelRatio || 1), peds: 62, cars: 22, view: 110, aa: true, bloom: false, grass: 4000, city: 14 },
+  high: { shadows: true, shadowSize: 2048, pr: Math.min(2, devicePixelRatio || 1), peds: 92, cars: 32, view: 160, aa: true, bloom: true, grass: 10000, ao: true, city: 30 },
 };
 const Q = PRESETS[settings.quality] || PRESETS.medium;
 const save0 = store.get('ks-save', null);
@@ -704,7 +704,7 @@ addEventListener('keydown', e => {
   if (k === 'y' && online.state === 'online') toggleQuick();
   if (k === 'o') onlineMenu();
   if (k === 'c') cam.lastDrag = -99;
-  if (k === ' ' && !P.car && P.y <= 0.001) P.vy = 5.2;
+  if (k === ' ' && !P.car) doJump();
   if (k.startsWith('arrow') || k === ' ') e.preventDefault();
 });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
@@ -739,7 +739,7 @@ for (const id of ['act', 'brake', 'horn', 'jump', 'rides', 'menuBtn', 'autoBtn',
   const el = $(id);
   el.addEventListener('pointerdown', e => {
     e.preventDefault(); e.stopPropagation(); audio.init(); hold[id] = true;
-    if (id === 'act') actionQ = true; if (id === 'horn') audio.horn(); if (id === 'jump' && !P.car && P.y <= 0.001) P.vy = 5.2;
+    if (id === 'act') actionQ = true; if (id === 'horn') audio.horn(); if (id === 'jump' && !P.car) doJump();
     if (id === 'rides') toggleRides(); if (id === 'menuBtn' && playing && !paused) pauseMenu(); if (id === 'autoBtn') toggleAuto(); if (id === 'emoBtn') toggleEmotes();
   });
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, () => hold[id] = false);
@@ -845,7 +845,9 @@ function updatePlayerFoot(dt, iv) {
     for (const o of ORBS) if (!o.got && Math.hypot(o.x - P.x, o.z - P.z) < 2) { o.got = true; o.s.visible = false; P.faith = Math.min(100, P.faith + 35); audio.chime(); floatAt(P, '✨ Courage!'); vfx.sparkle(o.x, 1.2, o.z, '#ffe9a8', 16); }
     if (P.faith <= 0) { sinkT += dt; if (sinkT > 0.8) { sinkT = 0; sink(); return; } } else sinkT = 0;
   } else P.faith = Math.min(100, P.faith + 30 * dt);
-  { const wasUp = P.y > 0; P.vy -= (P.vy > 0 ? 13.5 : 19) * dt; P.y = Math.max(0, P.y + P.vy * dt); if (P.y === 0) { if (wasUp && P.vy < -3) cam.shake = Math.max(cam.shake || 0, 0.08); P.vy = 0; } }
+  if (P.jumpT > 0) { P.jumpT -= dt; if (P.jumpT <= 0) { P.jumpT = 0; P.model.userData.crouch = false; P.vy = 5.6; P.dbl = false; audio.noise(0.06, 500, 0.05, 'lowpass'); } }
+  { const wasUp = P.y > 0, vy0 = P.vy; P.vy -= (P.vy > 0 ? 13.5 : 19) * dt; P.y = Math.max(0, P.y + P.vy * dt);
+    if (P.y === 0) { if (wasUp) { if (vy0 < -3) cam.shake = Math.max(cam.shake || 0, 0.08); P.dbl = false; if (!P.onWater) for (let k = 0; k < 4; k++) vfx.dust(P.x + (Math.random() - 0.5) * 0.8, P.z + (Math.random() - 0.5) * 0.8); audio.step(); } P.vy = 0; } }
   for (const c of cars) if (!c.hidden) for (const k of circles(c)) { const d = Math.hypot(P.x - k.x, P.z - k.z); if (d < 1.5 && d > 0.001) moveEnt(P, (P.x - k.x) / d * (1.5 - d), (P.z - k.z) / d * (1.5 - d), 0.38); }
 }
 function updatePlayerCar(dt, iv) {
@@ -1162,7 +1164,7 @@ const _pm = new THREE.Matrix4(), _frus = new THREE.Frustum(), _sph = new THREE.S
 function syncVisuals(dt, t) {
   const vd = Q.view, near = (o, r = vd) => Math.abs(o.x - P.x) < r && Math.abs(o.z - P.z) < r;
   // player
-  if (!P.car) { const dip = P.onWater ? -Math.pow(1 - P.faith / 100, 2) * 1.3 - sinkT * 0.8 + 0.06 : 0; P.model.position.set(P.x, P.y + 0.18 + dip, P.z); P.model.rotation.y = -P.a; { const ud = P.model.userData; ud.inAir = P.y > 0.02; ud.vy = P.vy; } animatePerson(P.model, P.y > 0 ? 0 : P.speed, dt); halo.position.set(P.x, 0.22, P.z); }
+  if (!P.car) { const dip = P.onWater ? -Math.pow(1 - P.faith / 100, 2) * 1.3 - sinkT * 0.8 + 0.06 : 0; P.model.position.set(P.x, P.y + 0.18 + dip, P.z); P.model.rotation.y = -P.a; { const ud = P.model.userData; ud.inAir = P.y > 0.02; ud.vy = P.vy; ud.airSp = Math.abs(P.speed); } animatePerson(P.model, P.y > 0 ? 0 : P.speed, dt); halo.position.set(P.x, 0.22, P.z); }
   // in a boat the player sits at the stern, holding the tiller
   if (P.car && P.car.boat) { const c = P.car, co = Math.cos(c.a), sn = Math.sin(c.a); P.model.visible = true; P.model.position.set(c.x - co * 2.05, c.m.position.y + 0.25, c.z - sn * 2.05); P.model.rotation.y = -c.a; P.model.userData.sit = true; animatePerson(P.model, 0, dt); }
   // cars
@@ -1544,7 +1546,13 @@ function renderQuick() {
 }
 let myBubble = null, myBubbleT = 0;
 function sayMine(text) { if (myBubble) P.model.remove(myBubble); myBubble = makeLabel(text, 0.5, { bg: 'rgba(255,255,255,.95)', fg: '#1b1b1b' }); myBubble.position.y = 2.9; P.model.add(myBubble); clearTimeout(myBubbleT); myBubbleT = setTimeout(() => { if (myBubble) { P.model.remove(myBubble); myBubble = null; } }, 5000); }
-function doEmote(id) { myEmote = id; emoteT = id === 'dance' || id === 'sit' ? 30 : 3; if (id === 'jump' && !P.car && P.y <= 0.001) P.vy = 5.2; online.emote(id); }
+// Jumping: a quick crouch, take-off, and a front flip if you press jump again in the air
+function doJump() {
+  const u = P.model.userData;
+  if (P.y <= 0.001 && !(P.jumpT > 0)) { P.jumpT = 0.085; u.crouch = true; return; }
+  if (P.y > 0.25 && !P.dbl && P.vy < 3.5) { P.dbl = true; P.vy = 4.4; u.flipT = 0; audio.tone(660, 0.08, 'triangle', 0.05); audio.tone(990, 0.1, 'triangle', 0.04, 0.06); }
+}
+function doEmote(id) { myEmote = id; emoteT = id === 'dance' || id === 'sit' ? 30 : 3; if (id === 'jump' && !P.car) doJump(); online.emote(id); }
 $('chatBtn').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); toggleQuick(); });
 $('onlinePill').addEventListener('click', () => onlineMenu());
 function onlineMenu() {
@@ -2073,4 +2081,4 @@ $('loading').remove();
 title();
 requestAnimationFrame(frame);
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai') && !location.hostname.includes('claudeusercontent')) navigator.serviceWorker.register('sw.js').catch(() => { });
-window.__ks = { P, cars, peds, NPC, MISSIONS, startMission, S, get M() { return M; }, keys, sim(sec) { for (let i = 0; i < sec * 60; i++) update(1 / 60, i / 60); syncVisuals(1 / 60, 0); updateCamera(1); }, act() { actionQ = true; update(1 / 60, 0); }, enterCar, exitCar, objective, missionsMenu, helpMenu, GARDEN, saveMenu, unstuck, updateGarden, get gardenT() { return gardenT; }, settingsMenu, toggleAuto, adoptMenu, startFishing, reelIn, fishing, get pet() { return pet; }, get autopilot() { return autopilot; }, DISC, harbourBoat, thomasBoat, SWIMMERS, SHOAL, PIER_END, SEAW, ORBS, get waterMission() { return waterMission; }, openGarage, openPhoto, closePhoto, myCar, renderer, get photo() { return photo; }, weather, COIN, WALL, ANIMALS, achMenu, ACH, candidate, endCine, get cine() { return cine; }, curStep, coachCar, ambCar, npcs, done, DOORS, get paused() { return paused; } };
+window.__ks = { Wd,  P, cars, peds, NPC, MISSIONS, startMission, S, get M() { return M; }, keys, sim(sec) { for (let i = 0; i < sec * 60; i++) update(1 / 60, i / 60); syncVisuals(1 / 60, 0); updateCamera(1); }, act() { actionQ = true; update(1 / 60, 0); }, enterCar, exitCar, objective, missionsMenu, helpMenu, GARDEN, saveMenu, unstuck, updateGarden, get gardenT() { return gardenT; }, settingsMenu, toggleAuto, adoptMenu, startFishing, reelIn, fishing, get pet() { return pet; }, get autopilot() { return autopilot; }, DISC, harbourBoat, thomasBoat, SWIMMERS, SHOAL, PIER_END, SEAW, ORBS, get waterMission() { return waterMission; }, openGarage, openPhoto, closePhoto, myCar, renderer, get photo() { return photo; }, weather, COIN, WALL, ANIMALS, achMenu, ACH, candidate, endCine, get cine() { return cine; }, curStep, coachCar, ambCar, npcs, done, DOORS, get paused() { return paused; } };

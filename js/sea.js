@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { SEA, PIER, SIZE, SHORE_OBST, inSea } from './config.js';
 import { makeBoat } from './models.js';
+import { KIT, makeKitBoat } from './kit.js';
 
 function waveNormals(n = 256) {
   const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'), img = g.createImageData(n, n);
@@ -71,7 +72,9 @@ export function buildSea(scene) {
   // decorative sailing boats far out on the lake
   const sailers = [];
   for (let i = 0; i < 4; i++) {
-    const b = makeBoat(['#7f5539', '#2a9d8f', '#e9c46a', '#264653'][i]); b.userData.sail.scale.set(1.3, 1.3, 1); b.userData.sail.rotation.y = 0.5;
+    let b;
+    if (KIT.ok && KIT.boats.ship) b = makeKitBoat(i % 2 ? 'sail' : 'ship').g; // Kenney sailing ship and sailboat
+    else { b = makeBoat(['#7f5539', '#2a9d8f', '#e9c46a', '#264653'][i]); b.userData.sail.scale.set(1.3, 1.3, 1); b.userData.sail.rotation.y = 0.5; }
     const s = { m: b, a: Math.random() * 6.28, r: 0.45 + i * 0.12, sp: 0.012 + Math.random() * 0.01 }; b.rotation.order = 'YXZ'; grp.add(b); sailers.push(s);
   }
   // fish shoal marker (gulls circling over shimmering water)
