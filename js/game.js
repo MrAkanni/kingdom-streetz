@@ -186,7 +186,7 @@ mkNPC('martha', 'Lydia the baker', DOORS.bakery.x, DOORS.bakery.z, { look: { shi
 mkNPC('coach', 'Coach Paul', DOORS.school.x, DOORS.school.z, { look: { shirt: '#e63946', pants: '#1d3557', skin: '#5c3a1e' } });
 // --- new mission characters
 mkNPC('zacchaeus', 'Zacchaeus', 16.5 * T + 1.5, 40.5 * T + 0.4, { y: 1.75, sit: true, a: 0, speed: 3.4, look: { kid: false, shirt: '#7b2cbf', robe: '#7b2cbf', skin: '#e0ac69', beard: '#2b1a10', hair: '#2b1a10' } });
-NPC.zacchaeus.model.scale.setScalar(0.82);
+NPC.zacchaeus.model.scale.multiplyScalar(0.82);
 { const br = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 2.0, 7), new THREE.MeshStandardMaterial({ color: '#6b4a2b', roughness: 0.9 })); br.rotation.z = Math.PI / 2.6; br.position.set(16.5 * T + 0.9, 2.15, 40.5 * T + 0.4); br.castShadow = true; scene.add(br); }
 const VICTIMS = [[19.5, 35.5, 'Widow Anna'], [11.5, 30.5, 'Farmer Simon'], [19.5, 14.5, 'Fisherman Andrew'], [7.5, 47.5, 'Old Miriam']].map((p, i) => mkNPC('v' + i, p[2], p[0] * T, p[1] * T, { hidden: true, a: Math.random() * 6 }));
 mkNPC('ruth', 'Ruth', 55 * T, 9.2 * T, { a: Math.PI / 2, look: { style: 'f', shirt: '#b5651d', robe: '#9c6644', headcloth: '#e9d8a6', skin: '#c68642' } });
@@ -1213,8 +1213,8 @@ function syncVisuals(dt, t) {
     }
     if (n.swim && !n.hidden) { n.model.visible = near(n); n.model.position.set(n.x, -1.12 + waveY(n.x, n.z, t, weather.rain), n.z); n.model.rotation.y = -n.a + Math.sin(t * 2) * 0.3; n.model.userData.wave = true; animatePerson(n.model, 0, dt); if (Math.random() < dt * 3) SEAW.foam(n.x, n.z, 0.3, 1.2, 1); n.bubble.visible = true; if (n.bubble.userData.e !== '🛟') { setBubble(n.bubble, '🛟', '#bde0fe'); n.bubble.userData.e = '🛟'; } n.bubble.position.y = 3 + Math.sin(t * 3) * 0.12; continue; }
     const vis = !n.hidden && !n.riding && near(n); n.model.visible = vis;
-    if (n.carried && !P.car && !n.hidden) { n.model.visible = true; n.model.position.set(P.x, P.y + 1.35, P.z); n.model.rotation.y = -P.a + Math.PI / 2; n.model.scale.setScalar(0.8); if (n.label) n.label.visible = false; continue; }
-    n.model.scale.setScalar(1); if (n.label) n.label.visible = true;
+    if (n.carried && !P.car && !n.hidden) { n.model.visible = true; n.model.position.set(P.x, P.y + 1.35, P.z); n.model.rotation.y = -P.a + Math.PI / 2; n.model.scale.copy(n.model.userData.baseV || n.model.scale).multiplyScalar(0.8); if (n.label) n.label.visible = false; continue; }
+    n.model.scale.copy(n.model.userData.baseV || (n.model.userData.baseV = n.model.scale.clone())); // keep each person's own size (cartoon scale, Zacchaeus, children) if (n.label) n.label.visible = true;
     if (!vis) continue;
     n.model.position.set(n.x, 0.18 + (n.y || 0), n.z); n.model.rotation.y = -n.a; if (n.sit !== undefined && n.model.userData.sit === false && n.sit) n.sit = false;
     if (n.kind === 'person' && n.pose !== 'lying') animatePerson(n.model, n.mv, dt);
@@ -2031,7 +2031,7 @@ function reportError(e, where) {
     if (errSeen.has(msg) || errSent >= 5 || location.hostname === 'localhost') return; errSeen.add(msg); errSent++;
     const str = v => ({ stringValue: String(v).slice(0, 300) });
     fetch('https://firestore.googleapis.com/v1/projects/kingdom-streetz/databases/(default)/documents/errors', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-      body: JSON.stringify({ fields: { msg: str(msg), at: str(at), where: str(where), mission: str(M ? M.def.id : ''), quality: str(settings.quality), device: str(navigator.userAgent), screen: str(innerWidth + 'x' + innerHeight), version: str('v20'), time: { timestampValue: new Date().toISOString() } } }) }).catch(() => { });
+      body: JSON.stringify({ fields: { msg: str(msg), at: str(at), where: str(where), mission: str(M ? M.def.id : ''), quality: str(settings.quality), device: str(navigator.userAgent), screen: str(innerWidth + 'x' + innerHeight), version: str('v21'), time: { timestampValue: new Date().toISOString() } } }) }).catch(() => { });
   } catch (x) { }
 }
 addEventListener('error', e => reportError(e.error || e.message, 'window'));

@@ -60,7 +60,8 @@ function faceCanvas(L, blink, k = 1) {
   x.fillStyle = `rgba(40,20,10,${0.08 + (1 - lum) * 0.04})`; for (const s of [-1, 1]) { x.beginPath(); x.ellipse(cx + s * 15.5, ey - 1, 10.5, 6.5, 0, 0, 7); x.fill(); }
   for (const s of [-1, 1]) {
     const ex = cx + s * 15.5;
-    if (blink) { x.strokeStyle = '#2a1a12'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(ex - 7, ey + 0.5); x.quadraticCurveTo(ex, ey + 3.2, ex + 7, ey + 0.5); x.stroke(); if (f) { x.lineWidth = 1; for (let i = -2; i <= 2; i++) { x.beginPath(); x.moveTo(ex + i * 2.6, ey + 2.2); x.lineTo(ex + i * 2.9, ey + 4.2); x.stroke(); } } continue; }
+    x.save(); x.translate(ex, ey); x.scale(EYE, EYE); x.translate(-ex, -ey); // cartoon-sized eyes
+    if (blink) { x.strokeStyle = '#2a1a12'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(ex - 7, ey + 0.5); x.quadraticCurveTo(ex, ey + 3.2, ex + 7, ey + 0.5); x.stroke(); if (f) { x.lineWidth = 1; for (let i = -2; i <= 2; i++) { x.beginPath(); x.moveTo(ex + i * 2.6, ey + 2.2); x.lineTo(ex + i * 2.9, ey + 4.2); x.stroke(); } } x.restore(); continue; }
     x.save(); x.beginPath(); x.ellipse(ex, ey, 7, 4.3, 0, 0, 7); x.clip();
     x.fillStyle = '#f7f4ee'; x.fillRect(ex - 8, ey - 5, 16, 10);
     const ir = x.createRadialGradient(ex + s * 0.3, ey + 0.2, 0.4, ex + s * 0.3, ey + 0.2, 3.9); const ic = new THREE.Color(L.eyes || '#4a2e1a');
@@ -74,6 +75,7 @@ function faceCanvas(L, blink, k = 1) {
     x.strokeStyle = 'rgba(60,30,20,.35)'; x.lineWidth = 0.8; x.beginPath(); x.ellipse(ex, ey + 0.4, 6.8, 4.3, 0, Math.PI * 0.15, Math.PI * 0.85); x.stroke();
     x.strokeStyle = 'rgba(60,30,20,.3)'; x.beginPath(); x.ellipse(ex, ey - 1.6, 7.6, 5, 0, Math.PI * 1.1, Math.PI * 1.9); x.stroke();
     if (f) { x.strokeStyle = '#120a06'; x.lineWidth = 1.3; x.beginPath(); x.moveTo(ex + s * 7, ey - 1.5); x.lineTo(ex + s * 10, ey - 3.8); x.stroke(); for (let i = -2; i <= 2; i++) { x.beginPath(); x.moveTo(ex + i * 2.6, ey - 4.2); x.lineTo(ex + i * 3.1, ey - 6.4); x.stroke(); } }
+  x.restore();
   }
   // brows
   x.fillStyle = shade(L.hair === '#e8e8e8' ? '#9a9a9a' : L.hair, 0.8);
@@ -159,6 +161,7 @@ export function randomLook(o = {}) {
 }
 
 /** Build a skinned, rigged human facing +x. */
+export const TOON_HEAD = 1.75, TOON_BODY = 0.8, TOON_WIDE = 1.25, TOON_ARM = 1.45, TOON_LEG = 1.35; const EYE = 1.4;
 export function makeHuman(look = {}) {
   const L = Object.assign(randomLook(look.body ? { body: look.body } : {}), look);
   if (look.outfit) for (const [k, v] of [['pattern', 'plain'], ['glasses', false], ['earrings', false], ['bag', false], ['watch', false]]) if (look[k] === undefined) L[k] = v;
@@ -274,6 +277,15 @@ export function makeHuman(look = {}) {
   const bones = {}, list = [];
   for (const n of BONES) { const b = new THREE.Bone(); b.name = n; bones[n] = b; list.push(b); }
   for (const n of BONES) { const p = PARENT[n], w = W[n]; if (p) { const pw = W[p]; bones[n].position.set(w[0] - pw[0], w[1] - pw[1], w[2] - pw[2]); bones[p].add(bones[n]); } }
+  // cartoon proportions: thicker arms and legs (each limb vertex pushed out from its bone's centre line)
+  { const pos = geo.attributes.position, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;
+    for (let i = 0; i < pos.count; i++) {
+      let b = si.getX(i), best = sw.getX(i); for (let j = 1; j < 4; j++) { const w = sw.getComponent(i, j); if (w > best) { best = w; b = si.getComponent(i, j); } }
+      const n = BONES[b]; if (!/arm|Arm|hand|thigh|shin/.test(n)) continue;
+      const c = W[n], f = /thigh|shin/.test(n) ? TOON_LEG : TOON_ARM;
+      pos.setX(i, c[0] + (pos.getX(i) - c[0]) * f); pos.setZ(i, c[2] + (pos.getZ(i) - c[2]) * f);
+    }
+    pos.needsUpdate = true; }
   const k = L.hd ? 2 : 1;
   const faceOpen = faceCanvas(L, false, k), faceShut = faceCanvas(L, true, k);
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, map: faceOpen, roughness: 0.62, metalness: 0 });
@@ -281,7 +293,8 @@ export function makeHuman(look = {}) {
   mesh.add(bones.root); mesh.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(list));
   mesh.castShadow = true; mesh.receiveShadow = false;
   const g = new THREE.Group(), body = new THREE.Group(); body.add(mesh); g.add(body);
-  if (L.kid) g.scale.setScalar(0.66);
+  bones.head.scale.setScalar(TOON_HEAD); // cartoon proportions to match the townspeople
+  { const k = (L.kid ? 0.66 : 1) * TOON_BODY; g.scale.set(k * TOON_WIDE, k, k * TOON_WIDE); }
   g.userData = { mesh, bones, body, look: L, ph: Math.random() * 6, t: Math.random() * 10, w: 0, hipY: 0.95, seed: Math.random() * 6, wave: false, talk: false, sit: false, faceOpen, faceShut, faceMat: material, blinkT: 1 + Math.random() * 4 };
   return g;
 }
