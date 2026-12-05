@@ -2,6 +2,7 @@
 // Transport: MQTT over secure WebSockets (lazy-loaded). Players are "ghosts": no collisions, so nobody can grief.
 import * as THREE from 'three';
 import { makePerson, animatePerson, makeCar, makeLabel } from './models.js';
+import { KIT, makeKitPerson, animateKitPerson } from './kit.js';
 import { lieDown } from './human.js';
 
 // Player reports are stored in Firebase (project kingdom-streetz) for review in the Firestore console.
@@ -41,6 +42,7 @@ export function cleanLook(l) {
   if (OUTF.includes(l.outfit)) o.outfit = l.outfit;
   if (PATS.includes(l.pattern)) o.pattern = l.pattern;
   for (const k of ['beard', 'glasses', 'earrings', 'bag', 'watch', 'cross']) o[k] = l[k] === true;
+  if (Number.isInteger(l.kit) && l.kit >= 0 && l.kit < 40) o.kit = l.kit; // cartoon character
   return o;
 }
 const cleanName = n => Array.isArray(n) && n.length === 3 && n.every(v => Number.isInteger(v) && v >= 0 && v < 100) ? n : null;
@@ -140,7 +142,7 @@ export class Online {
     this.removeModel(p);
     const g = new THREE.Group();
     if (p.car) { p.carM = makeCar(p.car.c, p.car.t); p.carM.rotation.order = 'YXZ'; g.add(p.carM); p.person = null; }
-    else { p.person = makePerson({ look: p.look || {} }); g.add(p.person); p.carM = null; }
+    else { const lk = p.look || {}; p.person = Number.isInteger(lk.kit) && KIT.people ? makeKitPerson(lk.kit) : makePerson({ look: lk }); g.add(p.person); p.carM = null; }
     const lab = makeLabel('🌐 ' + nameStr(p.name), 0.42, { bg: 'rgba(29,111,184,.9)', fg: '#fff' }); lab.position.y = p.car ? 2.9 : 2.35; g.add(lab); p.label = lab;
     this.scene.add(g); p.model = g; p.dirtyModel = false; p.dirtyLabel = false; p.spin = 0;
   }
@@ -161,7 +163,7 @@ export class Online {
       if (p.person) {
         const u = p.person.userData; p.emoteT = (p.emoteT || 0) - dt; u.inAir = !p.car && Math.max(p.y, p.jy) > 0.02; u.vy = p.jy > 0 ? p.vy : (p.y > 0 ? 0 : -4);
         u.wave = p.emoteT > 0 && p.emote === 'wave'; u.cheer = p.emoteT > 0 && p.emote === 'cheer'; u.pray = p.emoteT > 0 && p.emote === 'pray'; u.dance = p.emoteT > 0 && p.emote === 'dance'; u.clap = p.emoteT > 0 && p.emote === 'clap'; u.sit = p.emoteT > 0 && p.emote === 'sit';
-        animatePerson(p.person, Math.abs(p.sp), dt);
+        if (u.kit) animateKitPerson(p.person, Math.abs(p.sp), dt, false); else animatePerson(p.person, Math.abs(p.sp), dt);
       } else if (p.carM) { p.spin += p.sp * dt / 0.38; for (const w of p.carM.userData.wheels) w.userData.wheel.rotation.y = -p.spin; }
       if (p.bubble) { p.bubbleT -= dt; if (p.bubbleT <= 0) { p.model.remove(p.bubble); p.bubble = null; } }
     }

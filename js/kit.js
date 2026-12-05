@@ -12,7 +12,7 @@ export const KIT_CARS = {
   delivery: ['delivery', 5.6, true], garbage: ['garbage-truck', 6.6, false], fire: ['firetruck', 7.0, false],
 };
 export const KIT_BOATS = { row: ['boat-row-large', 7.0], rowSmall: ['boat-row-small', 6.0], ship: ['ship-small', 16], sail: ['boat-sail-b', 7.5] };
-export const KIT = { cars: {}, boats: {}, city: null, people: null, clips: null, ok: false };
+export const KIT = { cars: {}, boats: {}, city: null, toy: null, people: null, clips: null, ok: false };
 
 const loader = new GLTFLoader();
 const load = (dir, f) => loader.loadAsync(`assets/${dir}/${f}.glb`).then(g => g.scene);
@@ -24,6 +24,8 @@ export async function loadKit() {
     for (const [k, [f]] of Object.entries(KIT_BOATS)) jobs.push(load('boats', f).then(s => { KIT.boats[k] = prepare(s); }));
     // realistic downtown buildings (Quaternius, CC0) are skipped on the low graphics setting
     let q = 'medium'; try { q = JSON.parse(localStorage.getItem('ks-settings') || '{}').quality || 'medium'; } catch (e) { }
+    // colourful cartoon apartment blocks (KayKit City Builder Bits, CC0): small, so loaded on every setting
+    jobs.push(loader.loadAsync('assets/city/kaykit.glb').then(g => { KIT.toy = {}; for (const sc of g.scenes) Object.assign(KIT.toy, prepareCity(sc)); }).catch(e => console.warn('kaykit', e)));
     if (q !== 'low') jobs.push(loader.loadAsync('assets/city/downtown.glb').then(g => { KIT.city = {}; for (const sc of g.scenes) Object.assign(KIT.city, prepareCity(sc)); }).catch(e => console.warn('city models', e)));
     // cartoon townspeople (RG Poly Cartoon City Characters, CC0) with shared animations
     jobs.push(Promise.all([loader.loadAsync('assets/people/people.glb'), loader.loadAsync('assets/people/anims.glb')]).then(([pg, ag]) => {
@@ -164,6 +166,7 @@ export function makeKitPerson(i) {
   const mixer = new THREE.AnimationMixer(ch), C = KIT.clips, act = n => { const a = mixer.clipAction(C[n]); a.enabled = true; return a; };
   const walk = act(['Walk_A', 'Walk_B', 'Walk_C'][Math.floor(Math.random() * 3)] in C ? ['Walk_A', 'Walk_B', 'Walk_C'][Math.floor(Math.random() * 3)] : 'Walk_A');
   const A = { idle: act(Math.random() < 0.5 && C.Idle_B ? 'Idle_B' : 'Idle_A'), walk, run: act(C.Runing_A ? 'Runing_A' : 'Walk_A'), look: act(C.LookingAround ? 'LookingAround' : 'Idle_A') };
+  if (C.Jump_A_InAir) { A.air = act('Jump_A_InAir'); A.land = act('Jump_A_Landing'); A.land.setLoop(THREE.LoopOnce); A.land.clampWhenFinished = true; A.start = act('Jump_A_Start'); A.start.setLoop(THREE.LoopOnce); A.start.clampWhenFinished = true; }
   A.idle.play(); A.idle.time = Math.random() * A.idle.getClip().duration;
   g.userData = { kit: true, body, mixer, A, cur: A.idle, acc: Math.random() * 0.1, lookT: 3 + Math.random() * 6 };
   return g;
@@ -171,6 +174,15 @@ export function makeKitPerson(i) {
 // Pick idle / walk / run from the walking speed and blend between them; far-away people animate less often.
 export function animateKitPerson(g, speed, dt, far) {
   const u = g.userData; u.acc += dt;
+  // jumping (player): crouch, in the air, land; a double jump rolls into a front flip
+  if (u.A.air && (u.inAir || u.crouch || u.landT > 0)) {
+    if (u.wasAir && !u.inAir) u.landT = 0.25; u.wasAir = u.inAir;
+    const want = u.crouch ? u.A.start : u.inAir ? u.A.air : u.A.land;
+    if (want !== u.cur) { want.reset().play(); want.crossFadeFrom(u.cur, 0.12, false); u.cur = want; }
+    want.timeScale = 1; if (!u.inAir) u.landT -= dt;
+    flipKit(u, dt); u.mixer.update(Math.min(dt, 0.1)); u.acc = 0; return;
+  }
+  u.wasAir = false; flipKit(u, dt);
   if (far && u.acc < 0.12) return;
   const step = u.acc; u.acc = 0;
   let want = speed < 0.15 ? u.A.idle : speed > 2.6 ? u.A.run : u.A.walk;
@@ -179,3 +191,10 @@ export function animateKitPerson(g, speed, dt, far) {
   if (want === u.A.walk) want.timeScale = Math.max(0.6, speed / 1.4); else if (want === u.A.run) want.timeScale = Math.max(0.7, speed / 3.6); else want.timeScale = 1;
   u.mixer.update(Math.min(step, 0.25));
 }
+function flipKit(u, dt) {
+  if (u.flipT === undefined || u.flipT === null) return;
+  u.flipT += dt; const p = Math.min(1, u.flipT / 0.6), e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2, th = -Math.PI * 2 * e, h = 0.7, b = u.body;
+  b.rotation.z = th; b.position.x = h * Math.sin(th); b.position.y = h * (1 - Math.cos(th));
+  if (p >= 1 || !u.inAir) { u.flipT = null; b.rotation.z = 0; b.position.set(0, 0, 0); }
+}
+export const KIT_NAMES = ['Jack', 'Kate', 'Uncle Bob', 'Dave', 'Lily', 'Grandma Rose', 'Grandpa Joe', 'Marcus', 'Cool Kev', 'Tom', 'Mr Stone', 'Erik', 'Builder Ben', 'Officer Ray']; // in the order of the pack file

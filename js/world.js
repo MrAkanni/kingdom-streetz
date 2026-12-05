@@ -248,12 +248,33 @@ export function buildWorld(scene, quality) {
     const m = new THREE.Matrix4().makeTranslation(b.x * T + b.w * T / 2, 0.18, b.y * T + b.h * T / 2)
       .multiply(new THREE.Matrix4().makeRotationY(rot)).multiply(new THREE.Matrix4().makeScale(sx, sy, sz))
       .multiply(new THREE.Matrix4().makeTranslation(-ctr.x, -pf.box.min.y, -ctr.z));
-    (kitInst[best.name] = kitInst[best.name] || []).push(m);
+    (kitInst[best.name] = kitInst[best.name] || { pf, list: [] }).list.push(m);
     (W.kitSpots = W.kitSpots || []).push({ x: b.x * T + b.w * T / 2, z: b.y * T + b.h * T / 2, rot, name: best.name });
     b.kit = true; b.style = 'kit'; return true;
   };
+  // smaller cartoon apartment blocks (KayKit) on 2–5 storey street-facing lots, at a normal storey height
+  let toyLeft = KIT.toy ? (quality.toy || 0) : 0;
+  const placeToy = b => {
+    const bx = Math.floor((b.x - 2) / 12), by = Math.floor((b.y - 2) / 12), ox = 2 + 12 * bx, oy = 2 + 12 * by;
+    const sides = [];
+    if (b.y + b.h === oy + 9) sides.push(0); if (b.y === oy + 1) sides.push(Math.PI); if (b.x + b.w === ox + 9) sides.push(Math.PI / 2); if (b.x === ox + 1) sides.push(-Math.PI / 2);
+    if (!sides.length) return false;
+    const rot = sides[Math.floor(Math.random() * sides.length)], across = Math.abs(Math.sin(rot)) > 0.5;
+    const FW = (across ? b.h : b.w) * T - 0.8, D = (across ? b.w : b.h) * T - 0.8;
+    const opts = Object.keys(KIT.toy).filter(n => n.startsWith('building')).map(n => ({ n, pf: KIT.toy[n], s: FW / KIT.toy[n].size.x })).filter(o => o.s > 4.2 && o.s < 7);
+    if (!opts.length) return false;
+    const o = opts[Math.floor(Math.random() * opts.length)], pf = o.pf, sx = o.s, sz = Math.min(D / pf.size.z, sx * 1.9), sy = sx * 0.95;
+    const ctr = pf.box.getCenter(new THREE.Vector3());
+    const m = new THREE.Matrix4().makeTranslation(b.x * T + b.w * T / 2, 0.15, b.y * T + b.h * T / 2)
+      .multiply(new THREE.Matrix4().makeRotationY(rot)).multiply(new THREE.Matrix4().makeScale(sx, sy, sz))
+      .multiply(new THREE.Matrix4().makeTranslation(-ctr.x, -pf.box.min.y, -ctr.z));
+    (kitInst['toy_' + o.n] = kitInst['toy_' + o.n] || { pf, list: [] }).list.push(m);
+    (W.kitSpots = W.kitSpots || []).push({ x: b.x * T + b.w * T / 2, z: b.y * T + b.h * T / 2, rot, name: 'toy_' + o.n });
+    b.kit = true; b.style = 'kit'; return true;
+  };
   for (const b of buildings) {
-    if (kitLeft > 0 && b.floors >= 4 && Math.random() < 0.6 && placeKit(b)) { kitLeft--; continue; }
+    if (kitLeft > 0 && b.floors >= 5 && Math.random() < 0.6 && placeKit(b)) { kitLeft--; continue; }
+    if (toyLeft > 0 && b.floors >= 2 && b.floors <= 8 && Math.random() < 0.6 && placeToy(b)) { toyLeft--; continue; }
     const w = b.w * T - 0.6, d = b.h * T - 0.6;
     b.style = b.floors >= 10 ? (Math.random() < 0.65 ? 'glass' : 'concrete') : (Math.random() < 0.5 ? 'brick' : 'concrete');
     col.set(b.style === 'brick' ? BRICKS[Math.floor(Math.random() * BRICKS.length)] : b.style === 'glass' ? GLASS[Math.floor(Math.random() * GLASS.length)] : b.col);
@@ -321,14 +342,14 @@ export function buildWorld(scene, quality) {
   const roofMesh = new THREE.Mesh(mergeGeometries(roofGeos.map(strip)), mat('#8f8a84')); roofMesh.castShadow = true; roofMesh.receiveShadow = true; S.add(roofMesh);
 
   for (const name in kitInst) {
-    const list = kitInst[name], pf = KIT.city[name], tmp = new THREE.Matrix4();
+    const { list, pf } = kitInst[name], tmp = new THREE.Matrix4();
     for (const part of pf.parts) {
       const im = new THREE.InstancedMesh(part.geo, part.mat, list.length);
       list.forEach((m, i) => im.setMatrixAt(i, tmp.multiplyMatrices(m, part.local)));
       im.castShadow = !!quality.shadows; im.receiveShadow = true; im.computeBoundingSphere(); S.add(im);
     }
   }
-  W.kitBuildings = Object.values(kitInst).reduce((a, l) => a + l.length, 0);
+  W.kitBuildings = Object.values(kitInst).reduce((a, l) => a + l.list.length, 0);
   /* ---------- landmarks ---------- */
   W.stained = []; W.lmFacades = [];
   for (const L of landmarks) buildLandmark(S, L, W);

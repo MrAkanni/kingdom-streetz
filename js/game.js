@@ -19,7 +19,7 @@ import { OutputPass } from '../lib/jsm/postprocessing/OutputPass.js';
 import { FX } from './fx.js';
 import { route } from './route.js';
 import { buildWorld, updateSky, setLights } from './world.js';
-import { KIT, makeKitPerson, animateKitPerson } from './kit.js';
+import { KIT, makeKitPerson, animateKitPerson, KIT_NAMES } from './kit.js';
 import { Audio } from './audio.js';
 
 const $ = id => document.getElementById(id);
@@ -32,9 +32,9 @@ const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ==
 const weakDevice = (navigator.deviceMemory && navigator.deviceMemory <= 3) || (isTouch && (navigator.hardwareConcurrency || 8) <= 4) || (isTouch && /Android|HarmonyOS|HUAWEI/i.test(navigator.userAgent) && (navigator.deviceMemory || 4) < 8);
 const settings = Object.assign({ quality: weakDevice ? 'low' : isTouch ? 'medium' : 'high', sound: true, radio: true, time: 'cycle', music: 0.5, footMusic: true, station: 'fm', snow: true }, store.get('ks-settings', {}));
 const PRESETS = {
-  low: { shadows: false, shadowSize: 1024, pr: 1, peds: 34, cars: 14, view: 80, aa: false, bloom: false, grass: 0, city: 0 },
-  medium: { shadows: true, shadowSize: 1024, pr: Math.min(1.5, devicePixelRatio || 1), peds: 62, cars: 22, view: 110, aa: true, bloom: false, grass: 4000, city: 14 },
-  high: { shadows: true, shadowSize: 2048, pr: Math.min(2, devicePixelRatio || 1), peds: 92, cars: 32, view: 160, aa: true, bloom: true, grass: 10000, ao: true, city: 30 },
+  low: { shadows: false, shadowSize: 1024, pr: 1, peds: 34, cars: 14, view: 80, aa: false, bloom: false, grass: 0, city: 0, toy: 12 },
+  medium: { shadows: true, shadowSize: 1024, pr: Math.min(1.5, devicePixelRatio || 1), peds: 62, cars: 22, view: 110, aa: true, bloom: false, grass: 4000, city: 14, toy: 18 },
+  high: { shadows: true, shadowSize: 2048, pr: Math.min(2, devicePixelRatio || 1), peds: 92, cars: 32, view: 160, aa: true, bloom: true, grass: 10000, ao: true, city: 30, toy: 24 },
 };
 const Q = PRESETS[settings.quality] || PRESETS.medium;
 const save0 = store.get('ks-save', null);
@@ -95,8 +95,11 @@ const vfx = new FX(scene);
 /* ---------------- player ---------------- */
 const DEFAULT_LOOK = { body: 'm', skin: '#8d5524', hair: '#141010', hairStyle: 'short', outfit: 'tshirt', top: '#3a86ff', bottom: '#1d3557', shoes: '#f2f2f2', beard: false, pattern: 'plain', glasses: false, earrings: false, bag: false, watch: false };
 const playerLook = () => Object.assign({}, DEFAULT_LOOK, S.look || {});
-const P = { x: 31.8 * T, z: 34.2 * T, y: 0, vy: 0, a: 0, car: null, speed: 0, model: makeHuman({ ...playerLook(), hd: true }) };
-function rebuildPlayer() { const vis = P.model.visible; scene.remove(P.model); disposeHuman(P.model); P.model = makeHuman({ ...playerLook(), hd: true }); P.model.visible = vis; scene.add(P.model); if (typeof LOAD !== 'undefined') { P.model.add(LOAD); P.model.userData.carry = LOAD.visible; } if (window.__online) window.__online.lookDirty = true; }
+const P = { x: 31.8 * T, z: 34.2 * T, y: 0, vy: 0, a: 0, car: null, speed: 0, model: makePlayerModel() };
+// The player is either a custom-built person or one of the cartoon townspeople (look.kit = which one)
+function makePlayerModel() { const L = playerLook(); return Number.isInteger(L.kit) && KIT.people ? makeKitPerson(L.kit) : makeHuman({ ...L, hd: true }); }
+function animatePlayer(m, sp, dt) { if (m.userData.kit) animateKitPerson(m, sp, dt, false); else animatePerson(m, sp, dt); }
+function rebuildPlayer() { const vis = P.model.visible; scene.remove(P.model); disposeHuman(P.model); P.model = makePlayerModel(); P.model.visible = vis; scene.add(P.model); if (typeof LOAD !== 'undefined') { P.model.add(LOAD); P.model.userData.carry = LOAD.visible; } if (window.__online) window.__online.lookDirty = true; }
 scene.add(P.model);
 const halo = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.7, 32), new THREE.MeshBasicMaterial({ color: '#ffd46b', transparent: true, opacity: 0.55, depthWrite: false }));
 halo.rotation.x = -Math.PI / 2; scene.add(halo);
@@ -1165,9 +1168,9 @@ const _pm = new THREE.Matrix4(), _frus = new THREE.Frustum(), _sph = new THREE.S
 function syncVisuals(dt, t) {
   const vd = Q.view, near = (o, r = vd) => Math.abs(o.x - P.x) < r && Math.abs(o.z - P.z) < r;
   // player
-  if (!P.car) { const dip = P.onWater ? -Math.pow(1 - P.faith / 100, 2) * 1.3 - sinkT * 0.8 + 0.06 : 0; P.model.position.set(P.x, P.y + 0.18 + dip, P.z); P.model.rotation.y = -P.a; { const ud = P.model.userData; ud.inAir = P.y > 0.02; ud.vy = P.vy; ud.airSp = Math.abs(P.speed); } animatePerson(P.model, P.y > 0 ? 0 : P.speed, dt); halo.position.set(P.x, 0.22, P.z); }
+  if (!P.car) { const dip = P.onWater ? -Math.pow(1 - P.faith / 100, 2) * 1.3 - sinkT * 0.8 + 0.06 : 0; P.model.position.set(P.x, P.y + 0.18 + dip, P.z); P.model.rotation.y = -P.a; { const ud = P.model.userData; ud.inAir = P.y > 0.02; ud.vy = P.vy; ud.airSp = Math.abs(P.speed); } animatePlayer(P.model, P.y > 0 ? 0 : P.speed, dt); halo.position.set(P.x, 0.22, P.z); }
   // in a boat the player sits at the stern, holding the tiller
-  if (P.car && P.car.boat) { const c = P.car, co = Math.cos(c.a), sn = Math.sin(c.a); P.model.visible = true; P.model.position.set(c.x - co * 2.05, c.m.position.y + 0.25, c.z - sn * 2.05); P.model.rotation.y = -c.a; P.model.userData.sit = true; animatePerson(P.model, 0, dt); }
+  if (P.car && P.car.boat) { const c = P.car, co = Math.cos(c.a), sn = Math.sin(c.a); P.model.visible = true; P.model.position.set(c.x - co * 2.05, c.m.position.y + 0.25, c.z - sn * 2.05); P.model.rotation.y = -c.a; P.model.userData.sit = true; animatePlayer(P.model, 0, dt); }
   // cars
   const hl = night * 3.2;
   for (const c of cars) {
@@ -1486,10 +1489,12 @@ const SWX = (arr, key, look) => arr.map(c => `<button class="sw${look[key] === c
 const CHX = (arr, key, look, labels = {}) => arr.map(v => `<button class="chip${look[key] === v ? ' on' : ''}" data-k="${key}" data-v="${v}">${labels[v] || v}</button>`).join('');
 function openCreator(first) { if (P.car) exitCar(); creating = true; creatorFirst = first; paused = true; document.body.classList.add('creating'); P.a = Math.atan2(camera.position.z - P.z, camera.position.x - P.x); creatorA = P.a; renderCreator(); $('creator').classList.remove('hide'); }
 function renderCreator() {
-  const L = playerLook();
+  const L = playerLook(), isKit = Number.isInteger(L.kit) && !!KIT.people;
   $('creator').innerHTML = `<h2>${creatorFirst ? 'Create your character' : 'Your character'}</h2>
   <label class="fld">Name<input id="pname" maxlength="14" placeholder="Your name" value="${(S.name || '').replace(/[<>"&]/g, '')}"></label>
-  <div class="grp"><span>Body</span><div>${CHX(['m', 'f'], 'body', L, { m: 'Male', f: 'Female' })}</div></div>
+  <div class="grp"><span>Style</span><div><button class="chip${isKit ? '' : ' on'}" data-style="own">🧑 Build my own</button>${KIT.people ? `<button class="chip${isKit ? ' on' : ''}" data-style="kit">😀 Cartoon character</button>` : ''}</div></div>
+${isKit ? `  <div class="grp"><span>Character</span><div>${KIT_NAMES.slice(0, KIT.people.length).map((n, i) => `<button class="chip${L.kit === i ? ' on' : ''}" data-kit="${i}">${n}</button>`).join('')}</div></div>
+` : `  <div class="grp"><span>Body</span><div>${CHX(['m', 'f'], 'body', L, { m: 'Male', f: 'Female' })}</div></div>
   <div class="grp"><span>Skin tone</span><div class="sws">${SWX(SKIN_TONES, 'skin', L)}</div></div>
   <div class="grp"><span>Hair</span><div>${CHX(HAIR_STYLES, 'hairStyle', L, { wrap: 'gele wrap' })}</div></div>
   <div class="grp"><span>Hair colour</span><div class="sws">${SWX(HAIR_COLS, 'hair', L)}</div></div>
@@ -1500,12 +1505,15 @@ function renderCreator() {
   <div class="grp"><span>Trousers</span><div class="sws">${SWX(['#1d3557', '#2b2d42', '#111111', '#5c4b3a', '#6b705c', '#7f5539', '#adb5bd', '#f5f5f5', '#3a86ff'], 'bottom', L)}</div></div>
   <div class="grp"><span>Shoes</span><div class="sws">${SWX(['#1a1a1a', '#f2f2f2', '#6b3a1e', '#c1121f', '#3a86ff', '#ffd60a'], 'shoes', L)}</div></div>
   ${L.body === 'm' ? `<div class="grp"><span>Beard</span><div>${CHX([false, true].map(String), 'beard', { beard: String(!!L.beard) }, { false: 'No', true: 'Yes' })}</div></div>` : ''}
+`}
   <div class="btns"><button class="btn ghost" id="crRand">🎲 Random</button><button class="btn" id="crDone">${creatorFirst ? 'Start playing' : 'Done'}</button></div>`;
   const C = $('creator');
   C.querySelectorAll('[data-tog]').forEach(b => b.onclick = () => { const L2 = playerLook(); L2[b.dataset.tog] = !L2[b.dataset.tog]; S.look = L2; rebuildPlayer(); renderCreator(); audio.tone(880, 0.05, 'sine', 0.05); });
   C.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const L2 = playerLook(); let v = b.dataset.v; if (b.dataset.k === 'beard') v = v === 'true'; L2[b.dataset.k] = v; if (b.dataset.k === 'top') { L2.dressCol = v; L2.robeCol = v; } S.look = L2; rebuildPlayer(); renderCreator(); audio.tone(880, 0.05, 'sine', 0.05); });
+  C.querySelectorAll('[data-style]').forEach(b => b.onclick = () => { const L2 = playerLook(); if (b.dataset.style === 'kit') L2.kit = Number.isInteger(L2.kit) ? L2.kit : Math.floor(Math.random() * KIT.people.length); else delete L2.kit; S.look = L2; rebuildPlayer(); renderCreator(); audio.tone(880, 0.05, 'sine', 0.05); });
+  C.querySelectorAll('[data-kit]').forEach(b => b.onclick = () => { const L2 = playerLook(); L2.kit = +b.dataset.kit; S.look = L2; rebuildPlayer(); renderCreator(); audio.tone(880, 0.05, 'sine', 0.05); });
   $('pname').oninput = e => { S.name = e.target.value.trim().slice(0, 14); };
-  $('crRand').onclick = () => { const r = randomLook(); delete r.bag; S.look = r; rebuildPlayer(); renderCreator(); audio.tone(660, 0.06, 'sine', 0.05); };
+  $('crRand').onclick = () => { const r = randomLook(); delete r.bag; if (Number.isInteger(playerLook().kit) && KIT.people) r.kit = Math.floor(Math.random() * KIT.people.length); S.look = r; rebuildPlayer(); renderCreator(); audio.tone(660, 0.06, 'sine', 0.05); };
   $('crDone').onclick = closeCreator;
 }
 function closeCreator() { creating = false; paused = false; document.body.classList.remove('creating'); $('creator').classList.add('hide'); if (!S.look) S.look = playerLook(); saveGame(); cam.lastDrag = -99; cam.yaw = P.a + Math.PI; if (creatorFirst) say('', `Welcome to Kingdom Streetz${S.name ? ', ' + S.name : ''}! Your blue car is parked just ahead.`, 4500); }
@@ -2023,7 +2031,7 @@ function reportError(e, where) {
     if (errSeen.has(msg) || errSent >= 5 || location.hostname === 'localhost') return; errSeen.add(msg); errSent++;
     const str = v => ({ stringValue: String(v).slice(0, 300) });
     fetch('https://firestore.googleapis.com/v1/projects/kingdom-streetz/databases/(default)/documents/errors', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-      body: JSON.stringify({ fields: { msg: str(msg), at: str(at), where: str(where), mission: str(M ? M.def.id : ''), quality: str(settings.quality), device: str(navigator.userAgent), screen: str(innerWidth + 'x' + innerHeight), version: str('v19'), time: { timestampValue: new Date().toISOString() } } }) }).catch(() => { });
+      body: JSON.stringify({ fields: { msg: str(msg), at: str(at), where: str(where), mission: str(M ? M.def.id : ''), quality: str(settings.quality), device: str(navigator.userAgent), screen: str(innerWidth + 'x' + innerHeight), version: str('v20'), time: { timestampValue: new Date().toISOString() } } }) }).catch(() => { });
   } catch (x) { }
 }
 addEventListener('error', e => reportError(e.error || e.message, 'window'));
