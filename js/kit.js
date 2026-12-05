@@ -2,6 +2,7 @@
 // Cars can be repainted: the main paint colour of each model is found in its colour map and swapped.
 import * as THREE from 'three';
 import { GLTFLoader } from '../lib/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from '../lib/jsm/utils/SkeletonUtils.js';
 
 // game car type -> [model file, length in metres, can repaint]
 export const KIT_CARS = {
@@ -11,7 +12,7 @@ export const KIT_CARS = {
   delivery: ['delivery', 5.6, true], garbage: ['garbage-truck', 6.6, false], fire: ['firetruck', 7.0, false],
 };
 export const KIT_BOATS = { row: ['boat-row-large', 7.0], rowSmall: ['boat-row-small', 6.0], ship: ['ship-small', 16], sail: ['boat-sail-b', 7.5] };
-export const KIT = { cars: {}, boats: {}, city: null, ok: false };
+export const KIT = { cars: {}, boats: {}, city: null, people: null, clips: null, ok: false };
 
 const loader = new GLTFLoader();
 const load = (dir, f) => loader.loadAsync(`assets/${dir}/${f}.glb`).then(g => g.scene);
@@ -24,6 +25,14 @@ export async function loadKit() {
     // realistic downtown buildings (Quaternius, CC0) are skipped on the low graphics setting
     let q = 'medium'; try { q = JSON.parse(localStorage.getItem('ks-settings') || '{}').quality || 'medium'; } catch (e) { }
     if (q !== 'low') jobs.push(loader.loadAsync('assets/city/downtown.glb').then(g => { KIT.city = {}; for (const sc of g.scenes) Object.assign(KIT.city, prepareCity(sc)); }).catch(e => console.warn('city models', e)));
+    // cartoon townspeople (RG Poly Cartoon City Characters, CC0) with shared animations
+    jobs.push(Promise.all([loader.loadAsync('assets/people/people.glb'), loader.loadAsync('assets/people/anims.glb')]).then(([pg, ag]) => {
+      const list = [];
+      for (const sc of pg.scenes) { sc.traverse(o => { if (o.isBone) o.name = o.name.replace(/_\d+$/, ''); if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; if (o.material) { o.material.roughness = 0.75; o.material.metalness = 0; } } }); list.push(sc); } // each scene = body mesh + its skeleton
+      const bones = new Set(); if (list[0]) list[0].traverse(o => { if (o.isBone) bones.add(o.name); });
+      const clips = {}; for (const a of ag.animations) { a.tracks = a.tracks.filter(t => bones.has(t.name.split('.')[0])); clips[a.name] = a; } // drop tracks for helper bones the characters don't have
+      if (list.length && clips.Walk_A && clips.Idle_A) { KIT.people = list; KIT.clips = clips; }
+    }).catch(e => console.warn('people models', e)));
     await Promise.all(jobs);
     KIT.ok = true;
   } catch (e) { console.warn('Model packs could not load, using built-in models', e); KIT.ok = false; }
@@ -144,3 +153,29 @@ function prepareCity(root) {
   return out;
 }
 export const CITY_PREFABS = ['Building_Large_2', 'Building_Medium_2.001', 'Building_Small_1'];
+
+// --- cartoon townspeople ---------------------------------------------------------------
+// Same layout as the game's own people: forward is +x, feet at y = 0, userData.body can be laid down.
+let personN = 0;
+export function makeKitPerson(i) {
+  const src = KIT.people[(i ?? personN++) % KIT.people.length];
+  const g = new THREE.Group(), body = new THREE.Group(), ch = cloneSkinned(src);
+  ch.position.set(0, 0, 0); ch.rotation.set(0, -Math.PI / 2, 0); body.add(ch); g.add(body); // the pack faces -z; the game faces +x
+  const mixer = new THREE.AnimationMixer(ch), C = KIT.clips, act = n => { const a = mixer.clipAction(C[n]); a.enabled = true; return a; };
+  const walk = act(['Walk_A', 'Walk_B', 'Walk_C'][Math.floor(Math.random() * 3)] in C ? ['Walk_A', 'Walk_B', 'Walk_C'][Math.floor(Math.random() * 3)] : 'Walk_A');
+  const A = { idle: act(Math.random() < 0.5 && C.Idle_B ? 'Idle_B' : 'Idle_A'), walk, run: act(C.Runing_A ? 'Runing_A' : 'Walk_A'), look: act(C.LookingAround ? 'LookingAround' : 'Idle_A') };
+  A.idle.play(); A.idle.time = Math.random() * A.idle.getClip().duration;
+  g.userData = { kit: true, body, mixer, A, cur: A.idle, acc: Math.random() * 0.1, lookT: 3 + Math.random() * 6 };
+  return g;
+}
+// Pick idle / walk / run from the walking speed and blend between them; far-away people animate less often.
+export function animateKitPerson(g, speed, dt, far) {
+  const u = g.userData; u.acc += dt;
+  if (far && u.acc < 0.12) return;
+  const step = u.acc; u.acc = 0;
+  let want = speed < 0.15 ? u.A.idle : speed > 2.6 ? u.A.run : u.A.walk;
+  if (want === u.A.idle) { u.lookT -= step; if (u.lookT < 0) { want = u.A.look; if (u.lookT < -u.A.look.getClip().duration) u.lookT = 4 + Math.random() * 8; } }
+  if (want !== u.cur) { want.reset().play(); want.crossFadeFrom(u.cur, 0.25, false); u.cur = want; }
+  if (want === u.A.walk) want.timeScale = Math.max(0.6, speed / 1.4); else if (want === u.A.run) want.timeScale = Math.max(0.7, speed / 3.6); else want.timeScale = 1;
+  u.mixer.update(Math.min(step, 0.25));
+}

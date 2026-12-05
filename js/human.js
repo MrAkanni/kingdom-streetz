@@ -378,4 +378,4 @@ export function animateHuman(g, speed, dt) {
 export function lieDown(g, on) {
   const b = g.userData.body; b.rotation.z = on ? -Math.PI / 2 : 0; b.position.x = on ? -0.95 : 0; b.position.y = on ? 0.18 : 0;
 }
-export function disposeHuman(g) { const u = g.userData; u.mesh.geometry.dispose(); u.faceOpen.dispose(); u.faceShut.dispose(); u.faceMat.dispose(); }
+export function disposeHuman(g) { const u = g.userData; if (u.kit) return; u.mesh.geometry.dispose(); u.faceOpen.dispose(); u.faceShut.dispose(); u.faceMat.dispose(); }

@@ -83,4 +83,5 @@ HTML and JavaScript modules with [Three.js](https://threejs.org) (r170, vendored
 ## Art credits
 
 - Cars, boats and ships: [Kenney](https://www.kenney.nl) Car Kit and Watercraft Pack (CC0)
+- Townspeople: [RG Poly](https://rg-poly.itch.io/cartoon-city-massive-pack) Cartoon City Massive Pack – Characters, free version (CC0)
 - Realistic downtown buildings: [Quaternius](https://quaternius.com) Downtown City MegaKit, free version (CC0)

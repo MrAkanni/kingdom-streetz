@@ -19,6 +19,7 @@ import { OutputPass } from '../lib/jsm/postprocessing/OutputPass.js';
 import { FX } from './fx.js';
 import { route } from './route.js';
 import { buildWorld, updateSky, setLights } from './world.js';
+import { KIT, makeKitPerson, animateKitPerson } from './kit.js';
 import { Audio } from './audio.js';
 
 const $ = id => document.getElementById(id);
@@ -135,7 +136,7 @@ function spawnPed(kind, x0, z0, x1, z1) {
   for (let k = 0; k < 300; k++) {
     const x = x0 + Math.random() * (x1 - x0), z = z0 + Math.random() * (z1 - z0);
     if (!pedOK(x, z, kind)) continue;
-    const model = kind === 'sheep' ? makeSheep() : kind === 'pig' ? makePig() : makePerson({ kid: Math.random() < 0.12 });
+    const kid = Math.random() < 0.12, model = kind === 'sheep' ? makeSheep() : kind === 'pig' ? makePig() : KIT.people && !kid ? makeKitPerson() : makePerson({ kid });
     scene.add(model);
     const p = { x, z, a: Math.floor(Math.random() * 4) * Math.PI / 2, kind, model, t: 0, mv: true, sp: 0, needy: null, bubble: null, down: 0, role: 'walk' };
     if (kind === 'ped' && Math.random() < 0.45) { p.umb = makeUmbrella(pick(['#1d3557', '#c1121f', '#2a9d8f', '#f3a712', '#222', '#6a4c93'])); model.add(p.umb); }
@@ -147,11 +148,11 @@ for (let i = 0; i < 7; i++) spawnPed('sheep', 64 * T, 4 * T, 70 * T, 10 * T);
 for (let i = 0; i < 6; i++) spawnPed('pig', 64 * T, 40 * T, 70 * T, 46 * T);
 /* ---- ambient city life: bench sitters, bus queues, joggers, chatting friends, dog walkers, shoppers, beach goers ---- */
 const LIFE = Q.peds / 62;
-function placePed(x, z, a, role, look) { const model = makePerson(look || {}); scene.add(model); const p = { x, z, a, kind: 'ped', model, t: 2 + Math.random() * 4, mv: false, sp: 0, needy: null, bubble: null, down: 0, role, hx: x, hz: z }; peds.push(p); return p; }
+function placePed(x, z, a, role, look) { const model = KIT.people && role !== 'sit' && !look ? makeKitPerson() : makePerson(look || {}); scene.add(model); const p = { x, z, a, kind: 'ped', model, t: 2 + Math.random() * 4, mv: false, sp: 0, needy: null, bubble: null, down: 0, role, hx: x, hz: z }; peds.push(p); return p; }
 for (const [bx, bz, r] of Wd.benches) if (Math.random() < 0.65) { const k = Math.random() < 0.3 ? 2 : 1; for (let i = 0; i < k; i++) { const off = k === 2 ? (i ? 0.45 : -0.45) : 0, x = bx + (r ? 0 : off), z = bz + (r ? off : 0); const p = placePed(x - (r ? 0.12 : 0), z - (r ? 0 : 0.12), r ? 0 : Math.PI / 2, 'sit'); p.a = r ? (Math.random() < 0.5 ? 0 : Math.PI) : (Math.random() < 0.5 ? Math.PI / 2 : -Math.PI / 2); p.model.userData.sit = true; } }
 for (const st of Wd.busStops) { const n = Math.random() * 3 * LIFE | 0; for (let i = 0; i < n; i++) for (const dz of [-1.4, -2, -2.6, 0.6, 1.2]) { const x = st.x + (i - 1) * 0.9, z = st.z + dz; if (pedOK(x, z, 'ped')) { placePed(x, z, Math.PI / 2 + (Math.random() - 0.5), 'wait'); break; } } }
 for (let i = 0; i < 8 * LIFE; i++) for (let k = 0; k < 60; k++) { const x = Math.random() * SIZE, z = Math.random() * SIZE; if (!pedOK(x, z, 'ped') || !pedOK(x + 1, z, 'ped')) continue; const a = placePed(x, z, 0, 'chat'), b = placePed(x + 1, z, Math.PI, 'chat'); a.pal = b; b.pal = a; break; }
-for (let i = 0; i < 6 * LIFE; i++) { const p = spawnPed('ped', 0, 0, SIZE, SIZE); if (p) { p.role = 'jog'; scene.remove(p.model); p.model = makePerson({ outfit: 'jersey', look: { outfit: 'jersey', shoes: '#f2f2f2', pattern: 'plain' } }); scene.add(p.model); } }
+for (let i = 0; i < 6 * LIFE; i++) { const p = spawnPed('ped', 0, 0, SIZE, SIZE); if (p) { p.role = 'jog'; if (!p.model.userData.kit) { scene.remove(p.model); p.model = makePerson({ outfit: 'jersey', look: { outfit: 'jersey', shoes: '#f2f2f2', pattern: 'plain' } }); scene.add(p.model); } } }
 for (let i = 0; i < 6 * LIFE; i++) { const p = spawnPed('ped', 0, 0, SIZE, SIZE); if (!p) continue; p.role = 'walk'; const dm = makeDog(pick(['#8b5a2b', '#e8d4a8', '#2b2b2b', '#c68642', '#f4f1ea'])); scene.add(dm); peds.push({ x: p.x + 1, z: p.z, a: 0, kind: 'dog', model: dm, t: 0, mv: false, sp: 0, needy: null, bubble: null, down: 0, role: 'dog', owner: p }); }
 if (SITES.market) for (const st of SITES.market.stalls) for (let i = 0; i < Math.max(1, 2 * LIFE | 0); i++) { for (let k = 0; k < 12; k++) { const a = Math.random() * 6.28, x = st.x + Math.cos(a) * 3.2, z = st.z + Math.sin(a) * 3.2; if (pedOK(x, z, 'ped')) { placePed(x, z, Math.atan2(st.z - z, st.x - x), 'browse'); break; } } }
 for (let i = 0; i < 7 * LIFE; i++) for (let k = 0; k < 80; k++) { const x = SEA.cx + (Math.random() - 0.5) * SEA.rx * 1.6, z = SIZE + 2 + Math.random() * 14; if (tileAt(x, z) !== 10 || !pedOK(x, z, 'ped')) continue; const p = placePed(x, z, Math.random() * 6, Math.random() < 0.5 ? 'walk' : 'sit', { outfit: pick(['tshirt', 'jersey', 'dress']), look: { pattern: pick(['floral', 'plain', 'ankara', 'stripes']) } }); if (p.role === 'sit') { p.model.userData.sit = true; p.beach = true; p.a = Math.PI / 2; } else p.mv = true; break; }
@@ -1198,7 +1199,7 @@ function syncVisuals(dt, t) {
     const adt = p.adt; p.adt = 0; animN++;
     if (p.role === 'sit') p.model.position.y = p.beach ? 0.05 : 0.38;
     if (p.kind === 'dog') { const u = p.model.userData; u.phase += adt * (2 + p.sp * 8); u.body.position.y = 0.36 + Math.abs(Math.sin(u.phase)) * (p.sp ? 0.04 : 0); u.tail.rotation.x = Math.sin(u.phase * 2.5) * 0.6; u.legs.forEach((l, i) => l.rotation.z = p.sp ? Math.sin(u.phase + (i % 2 ? 0 : Math.PI) + (i > 1 ? Math.PI : 0)) * 0.5 : 0); }
-    else if (p.kind === 'ped') animatePerson(p.model, p.sp, adt); else { const u = p.model.userData; u.phase += adt * p.sp * 6; u.body.position.y = (p.kind === 'pig' ? 0.55 : 0.75) + Math.abs(Math.sin(u.phase)) * 0.06; }
+    else if (p.kind === 'ped') { if (p.model.userData.kit) animateKitPerson(p.model, p.sp, adt, (p.x - camera.position.x) ** 2 + (p.z - camera.position.z) ** 2 > 2500); else animatePerson(p.model, p.sp, adt); } else { const u = p.model.userData; u.phase += adt * p.sp * 6; u.body.position.y = (p.kind === 'pig' ? 0.55 : 0.75) + Math.abs(Math.sin(u.phase)) * 0.06; }
   }
   // npcs
   const showGiver = !M && playing; const boatRiders = npcs.filter(n => n.riding && !n.hidden);
@@ -2022,7 +2023,7 @@ function reportError(e, where) {
     if (errSeen.has(msg) || errSent >= 5 || location.hostname === 'localhost') return; errSeen.add(msg); errSent++;
     const str = v => ({ stringValue: String(v).slice(0, 300) });
     fetch('https://firestore.googleapis.com/v1/projects/kingdom-streetz/databases/(default)/documents/errors', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-      body: JSON.stringify({ fields: { msg: str(msg), at: str(at), where: str(where), mission: str(M ? M.def.id : ''), quality: str(settings.quality), device: str(navigator.userAgent), screen: str(innerWidth + 'x' + innerHeight), version: str('v18'), time: { timestampValue: new Date().toISOString() } } }) }).catch(() => { });
+      body: JSON.stringify({ fields: { msg: str(msg), at: str(at), where: str(where), mission: str(M ? M.def.id : ''), quality: str(settings.quality), device: str(navigator.userAgent), screen: str(innerWidth + 'x' + innerHeight), version: str('v19'), time: { timestampValue: new Date().toISOString() } } }) }).catch(() => { });
   } catch (x) { }
 }
 addEventListener('error', e => reportError(e.error || e.message, 'window'));
