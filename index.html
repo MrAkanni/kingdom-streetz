@@ -252,6 +252,22 @@ body.cine #chatBtn,body.cine #chatlog,body.cine #onlinePill,body.creating #chatB
 @media (max-width:360px){.touch #joyHint{left:max(12px,env(safe-area-inset-left));width:96px;height:96px}.touch #brake,.touch #jump{right:max(116px,calc(env(safe-area-inset-right) + 116px));width:66px;height:66px}.touch #act{min-width:88px;height:88px}#stats .pill.s{font-size:12px;padding:5px 9px}#menuBtn{right:max(134px,calc(env(safe-area-inset-right) + 134px))!important;width:42px;height:42px}}
 @media (max-height:360px){.touch #act{height:80px;min-width:84px}.touch #horn,.touch #rides,.touch #emoBtn,.touch #autoBtn{bottom:max(118px,calc(env(safe-area-inset-bottom) + 118px))!important}}
 #recover{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(10,14,20,.85);color:#fff;font:600 18px system-ui;text-align:center;line-height:1.5}
+/* Bible quizzes, verse game and Bible Book */
+.card.quiz .qq{font-size:1.15em;font-weight:700;margin:.4em 0 .7em;line-height:1.35}
+.qa{display:flex;flex-direction:column;gap:.5em}
+.qbtn{font:inherit;font-size:1.02em;text-align:left;padding:.75em 1em;border-radius:14px;border:2px solid rgba(255,212,107,.45);background:rgba(255,255,255,.07);color:#fff;cursor:pointer;min-height:48px}
+.qbtn:hover:not(:disabled){background:rgba(255,212,107,.15)}
+.qbtn.right{background:#2d8a4e;border-color:#5ee08b}.qbtn.wrong{background:#8a2d2d;border-color:#ff7a7a}
+.qscore{font-size:1.6em;text-align:center;margin:.3em 0}
+.vbuilt{min-height:3.2em;padding:.6em .8em;border-radius:12px;background:rgba(255,212,107,.1);border:1px dashed rgba(255,212,107,.5);font-family:Georgia,serif;font-size:1.08em;line-height:1.45;margin:.5em 0}
+.vwords{display:flex;flex-wrap:wrap;gap:.45em;margin:.4em 0}
+.vw{font:inherit;font-weight:600;padding:.55em .8em;border-radius:12px;border:2px solid rgba(255,255,255,.25);background:rgba(255,255,255,.1);color:#fff;cursor:pointer;min-height:44px}
+.vw.used{opacity:.25}.vw.shake{animation:vshake .35s;border-color:#ff7a7a}
+@keyframes vshake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+.bblist{display:flex;flex-direction:column;gap:.55em;max-height:52vh;overflow:auto;padding-right:.2em}
+.bb{display:flex;flex-direction:column;gap:.25em;padding:.6em .75em;border-radius:12px;background:rgba(255,255,255,.06)}
+.bb.lock{opacity:.55}.bbv{font-family:Georgia,serif;font-size:.95em;line-height:1.35}.bbv i{color:#ffd46b;font-style:normal;font-size:.85em}
+.bbs{letter-spacing:2px}.bbb{display:flex;gap:.4em;flex-wrap:wrap}
 </style>
 </head>
 <body>

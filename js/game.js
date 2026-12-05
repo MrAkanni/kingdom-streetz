@@ -20,6 +20,8 @@ import { FX } from './fx.js';
 import { route } from './route.js';
 import { buildWorld, updateSky, setLights } from './world.js';
 import { KIT, makeKitPerson, animateKitPerson, KIT_NAMES } from './kit.js';
+import { QUIZ, memVerse } from './bible.js';
+import { voice } from './voice.js';
 import { Audio } from './audio.js';
 
 const $ = id => document.getElementById(id);
@@ -40,7 +42,7 @@ const Q = PRESETS[settings.quality] || PRESETS.medium;
 const save0 = store.get('ks-save', null);
 // Saved progress is checked field by field, so a damaged or hand-edited save can never stop the game from loading.
 const SAVE_TYPES = { grace: 'n', deeds: 'n', rides: 'n', hour: 'n', tut: 'n', emergencies: 'n', photos: 'n', fishTotal: 'n', harvests: 'n', gTotal: 'n', giftStreak: 'n',
-  cur: 's', done: 'a', scrolls: 'a', fruits: 'a', visited: 'a', garden: 'a', best: 'o', fish: 'o', ach: 'o', look: 'o', car: 'o', pet: 'o', daily: 'o', wp: 'o', name: 's' };
+  cur: 's', quiz: 'o', learned: 'o', done: 'a', scrolls: 'a', fruits: 'a', visited: 'a', garden: 'a', best: 'o', fish: 'o', ach: 'o', look: 'o', car: 'o', pet: 'o', daily: 'o', wp: 'o', name: 's' };
 function cleanSave(o) {
   if (!o || typeof o !== 'object' || Array.isArray(o)) return {};
   const r = {};
@@ -297,7 +299,7 @@ function banner(big, small, cls = '') { const el = $('banner'); el.className = '
 let verseTimer = 0;
 function verseCard(text, ref, ms = 6500) { const el = $('versecard'); el.innerHTML = `“${text}”<cite>${ref} (WEB)</cite>`; el.classList.add('on'); clearTimeout(verseTimer); verseTimer = setTimeout(() => el.classList.remove('on'), ms); }
 let sayTimer = 0;
-function say(name, text, ms = 3800) { const el = $('subtitle'); el.innerHTML = (name ? `<b>${name}:</b> ` : '') + text; el.classList.add('on'); clearTimeout(sayTimer); sayTimer = setTimeout(() => el.classList.remove('on'), ms); }
+function say(name, text, ms = 3800) { if (name) speakAs(name, text); const el = $('subtitle'); el.innerHTML = (name ? `<b>${name}:</b> ` : '') + text; el.classList.add('on'); clearTimeout(sayTimer); sayTimer = setTimeout(() => el.classList.remove('on'), ms); }
 let hintTxt = null;
 function hint(t) { if (t === hintTxt) return; hintTxt = t; const el = $('hint'); if (!t) { el.classList.remove('on'); return; } el.textContent = t; el.classList.add('on'); }
 /* ---------------- cutscenes ---------------- */
@@ -308,16 +310,25 @@ function cutscene(title, lines, npc, choices) {
   document.body.classList.add('cine'); $('dialog').classList.remove('hide'); renderCine();
 }
 function cineTalk() { for (const n of npcs) n.model.userData.talk = false; P.model.userData.talk = false; if (!cine) return; const sp = cine.lines[cine.i][0]; if (sp === 'You') P.model.userData.talk = true; else if (sp) { const n = npcs.find(q => q.name === sp && !q.hidden); if (n) n.model.userData.talk = true; } }
+// read a line aloud in the speaker's own voice
+function speakAs(name, text) {
+  if (settings.voices === false) return;
+  let body = 'm', kid = false;
+  if (name === 'You') { const L = playerLook(); body = Number.isInteger(L.kit) ? (['Kate', 'Lily', 'Grandma Rose'].includes(KIT_NAMES[L.kit]) ? 'f' : 'm') : L.body || 'm'; }
+  else if (name) { const n = npcs.find(q => q.name === name); const lk = n && n.model.userData.look; if (lk) { body = lk.body || 'm'; kid = !!lk.kid; } }
+  voice.setVolume((settings.master ?? 1) * (settings.sound === false ? 0 : 1)); voice.say(text, name || 'narrator', body, kid);
+}
 function cineLast() { return cine.i === cine.lines.length - 1 && cine.ch >= cine.lines[cine.i][1].length; }
 function renderCine() {
   const [name, text] = cine.lines[cine.i], n = Math.min(text.length, Math.floor(cine.ch));
   const key = cine.i * 1000 + n; if (key === cine.shown) return; cine.shown = key; cineTalk();
+  if (cine.spoken !== cine.i) { cine.spoken = cine.i; speakAs(name, text); }
   const last = cineLast(), d = $('dialog');
   d.innerHTML = `<div class="dk">${cine.title}</div>${name ? `<b class="${name === 'You' ? 'you' : ''}">${name === 'You' ? (S.name || 'You') : name}</b>` : ''}<p>${text.slice(0, n)}${last ? '' : '<span class="cur">▼</span>'}</p>` + (last ? '<div class="btns">' + cine.choices.map((c, i) => `<button class="btn${c.ghost ? ' ghost' : ''}" data-c="${i}">${c.label}</button>`).join('') + '</div>' : '');
   if (last) d.querySelectorAll('[data-c]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); endCine(+b.dataset.c); }));
 }
 function advanceCine() { if (!cine) return; const len = cine.lines[cine.i][1].length; if (cine.ch < len) cine.ch = len; else if (cine.i < cine.lines.length - 1) { cine.i++; cine.ch = 0; audio.tone(660, 0.05, 'sine', 0.05); } renderCine(); }
-function endCine(k) { const c = cine.choices[k]; cine = null; cineTalk(); document.body.classList.remove('cine'); $('dialog').classList.add('hide'); paused = false; c && c.fn && c.fn(); }
+function endCine(k) { const c = cine.choices[k]; cine = null; voice.stop(); cineTalk(); document.body.classList.remove('cine'); $('dialog').classList.add('hide'); paused = false; c && c.fn && c.fn(); }
 $('dialog').addEventListener('click', advanceCine);
 /* ---------------- big map ---------------- */
 let bigOpen = false;
@@ -596,7 +607,70 @@ function completeMission() {
   if (TIMED[m.id]) { const prev = S.best[m.id]; if (!prev || el < prev) { S.best[m.id] = el; rec = prev ? `<p class="rec">🏁 New best time: <b>${fmtT(el)}</b> (was ${fmtT(prev)})</p>` : `<p class="rec">🏁 Time: <b>${fmtT(el)}</b></p>`; } else rec = `<p class="rec">🏁 Time: <b>${fmtT(el)}</b> · Best: ${fmtT(prev)}</p>`; }
   saveGame(); audio.passed(); fruitHint(); vfx.confetti(P.x, P.z); vfx.sparkle(P.x, 1.5, P.z, '#ffd46b', 30);
   banner('MISSION PASSED', `+${g} Grace`);
-  setTimeout(() => modal(`<h2>${m.title}</h2>${rec}<blockquote>“${m.verse}”<cite>${m.ref} (WEB)</cite></blockquote>`, [{ label: 'Continue', fn: () => { if (first && done.size === MISSIONS.length) finale(); } }]), 2300);
+  const after = () => { if (first && done.size === MISSIONS.length) finale(); };
+  setTimeout(() => modal(`<h2>${m.title}</h2>${rec}<blockquote>“${m.verse}”<cite>${m.ref} (WEB)</cite></blockquote>${QUIZ[m.id] ? '<p class="small">Take the 3-question Bible quiz for bonus Grace!</p>' : ''}`, QUIZ[m.id] ? [{ label: '📝 Take the quiz', fn: () => runQuiz(m, after) }, { label: 'Later', ghost: true, fn: after }] : [{ label: 'Continue', fn: after }]), 2300);
+}
+/* ---------------- Bible quizzes, memory verses and the Bible Book ---------------- */
+// Quiz: three questions about the story. Each answer right first time earns Grace once.
+const gainGrace = g => { S.grace += g; };
+function runQuiz(m, then) {
+  const qs = QUIZ[m.id]; if (!qs) { then && then(); return; }
+  let i = 0, score = 0;
+  const ask = () => {
+    const q = qs[i];
+    modal(`<h2>📝 ${m.title}</h2><p class="small">Question ${i + 1} of ${qs.length}</p><p class="qq">${q.q}</p><div class="qa">${q.a.map((a, k) => `<button class="qbtn" data-a="${k}">${a}</button>`).join('')}</div>`, [{ label: 'Stop quiz', ghost: true, fn: then }], { cls: 'quiz' });
+    speakAs('', q.q);
+    $('card').querySelectorAll('[data-a]').forEach(b => b.onclick = () => {
+      const k = +b.dataset.a, ok = k === q.c;
+      $('card').querySelectorAll('[data-a]').forEach(x => { x.disabled = true; if (+x.dataset.a === q.c) x.classList.add('right'); });
+      if (ok) { score++; audio.tone(880, 0.08, 'sine', 0.06); audio.tone(1320, 0.12, 'sine', 0.05, 0.08); } else { b.classList.add('wrong'); audio.tone(220, 0.18, 'square', 0.04); }
+      speakAs('', ok ? 'Correct!' : 'The answer is ' + q.a[q.c]);
+      setTimeout(() => { i++; if (i < qs.length) ask(); else finish(); }, ok ? 900 : 1700);
+    });
+  };
+  const finish = () => {
+    S.quiz = S.quiz || {}; const prev = S.quiz[m.id] || 0, gain = Math.max(0, score - prev) * 10;
+    if (score > prev) S.quiz[m.id] = score; if (gain) gainGrace(gain); saveGame();
+    const mv = memVerse(m), msg = score === 3 ? 'Perfect! 🌟' : score === 2 ? 'Great job!' : score === 1 ? 'Good try!' : 'Keep learning!';
+    modal(`<h2>${msg}</h2><p class="qscore">${'⭐'.repeat(score)}${'☆'.repeat(qs.length - score)} &nbsp; ${score}/${qs.length}</p>${gain ? `<p class="rec">+${gain} Grace</p>` : ''}<h3 class="sub">Memory verse</h3><blockquote>“${mv.text}”<cite>${mv.ref} (WEB)</cite></blockquote>`,
+      [{ label: '🧩 Learn this verse', fn: () => verseGame(m, then) }, { label: 'Done', ghost: true, fn: then }]);
+    speakAs('', msg);
+  };
+  ask();
+}
+// Verse game: tap the words in the right order to build the memory verse.
+function verseGame(m, then) {
+  const mv = memVerse(m), words = mv.text.split(/\s+/);
+  const order = words.map((w, k) => ({ w, k })).sort(() => Math.random() - 0.5);
+  let next = 0, slips = 0;
+  modal(`<h2>🧩 Learn the verse</h2><p class="small">Tap the words in the right order. ${mv.ref}</p><div class="vbuilt" id="vb"></div><div class="vwords">${order.map(o => `<button class="vw" data-k="${o.k}">${o.w}</button>`).join('')}</div>`,
+    [{ label: '🔊 Hear it', ghost: true, keep: true, fn: () => speakAs('', mv.text + '. ' + mv.ref.replace(':', ', verse ')) }, { label: 'Close', ghost: true, fn: then }], { cls: 'quiz' });
+  $('card').querySelectorAll('.vw').forEach(b => b.onclick = () => {
+    const k = +b.dataset.k;
+    if (words[k] === words[next]) { // repeated words can go in any of their places
+      b.disabled = true; b.classList.add('used'); $('vb').textContent += (next ? ' ' : '') + words[next]; next++; audio.tone(600 + next * 25, 0.05, 'sine', 0.04);
+      if (next === words.length) {
+        S.learned = S.learned || {}; const first = !S.learned[m.id]; S.learned[m.id] = true; if (first) gainGrace(15); saveGame();
+        vfx.sparkle(P.x, 1.6, P.z, '#ffd46b', 24); audio.passed();
+        setTimeout(() => modal(`<h2>You learned it! 🎉</h2><blockquote>“${mv.text}”<cite>${mv.ref} (WEB)</cite></blockquote>${first ? '<p class="rec">+15 Grace</p>' : ''}${slips ? '' : '<p class="small">No mistakes!</p>'}`, [{ label: 'Continue', fn: then }]), 500);
+        speakAs('', mv.text);
+      }
+    } else { slips++; b.classList.add('shake'); setTimeout(() => b.classList.remove('shake'), 400); audio.tone(200, 0.12, 'square', 0.03); }
+  });
+}
+// Bible Book: every verse from finished missions, with its quiz and verse game.
+function bibleBook() {
+  const got = MISSIONS.filter(m => done.has(m.id) && QUIZ[m.id]), learned = got.filter(m => S.learned && S.learned[m.id]).length;
+  const rows = MISSIONS.filter(m => QUIZ[m.id]).map(m => {
+    if (!done.has(m.id)) return `<div class="bb lock"><b>🔒 ${m.title}</b><span class="small">Finish this mission to unlock</span></div>`;
+    const mv = memVerse(m), q = (S.quiz && S.quiz[m.id]) || 0;
+    return `<div class="bb"><b>${S.learned && S.learned[m.id] ? '✅' : '📜'} ${m.title}</b><span class="bbv">“${mv.text}” <i>${mv.ref}</i></span><span class="bbs">${'⭐'.repeat(q)}${'☆'.repeat(3 - q)}</span><span class="bbb"><button class="chip" data-bq="${m.id}">📝 Quiz</button><button class="chip" data-bv="${m.id}">🧩 Learn</button><button class="chip" data-bh="${m.id}">🔊</button></span></div>`;
+  }).join('');
+  modal(`<h2>📖 Bible Book</h2><p class="small">${got.length} verse${got.length === 1 ? "" : "s"} collected · ${learned} learned · finish missions to collect more.</p><div class="bblist">${rows}</div>`, [{ label: 'Back to menu', ghost: true, keep: true, fn: pauseMenu }, { label: 'Done' }], { cls: 'menu' });
+  const back = () => bibleBook(), byId = id => MISSIONS.find(m => m.id === id);
+  $('card').querySelectorAll('[data-bq]').forEach(b => b.onclick = () => runQuiz(byId(b.dataset.bq), back));
+  $('card').querySelectorAll('[data-bv]').forEach(b => b.onclick = () => verseGame(byId(b.dataset.bv), back));
+  $('card').querySelectorAll('[data-bh]').forEach(b => b.onclick = () => { const mv = memVerse(byId(b.dataset.bh)); speakAs('', mv.text + '. ' + mv.ref.replace(':', ', verse ')); });
 }
 const TIMED = { race: 1, ambulance: 1, noah: 1, wall: 1 };
 const fmtT = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -1421,7 +1495,7 @@ function pauseMenu() {
     <div class="row"><span>Christmas</span><div><button class="chip${XMAS ? ' on' : ''}" id="xmT">${XMAS ? 'on' : 'off'}</button>${XMAS ? `<button class="chip${settings.snow ? ' on' : ''}" id="snT">snow ${settings.snow ? 'on' : 'off'}</button>` : ''}</div></div>
     <div class="row"><span>Car radio</span><div>${STATIONS.map(st => `<button class="chip${audio.station === st.id ? ' on' : ''}" data-st="${st.id}">${st.id === 'off' ? 'Off' : st.name}</button>`).join('')}</div></div>
     <p class="small">${installEvt ? '<button class="chip on" id="inst">Install as app</button>' : ios ? 'To install: tap Share, then “Add to Home Screen”.' : 'Tip: use your browser’s “Install app” option to add Kingdom Streetz to your home screen.'}</p>`,
-    [{ label: 'Resume' }, { label: '❓ How to play', ghost: true, keep: true, fn: helpMenu }, { label: '⚙️ Settings', ghost: true, keep: true, fn: settingsMenu }, { label: '⭐ Missions', ghost: true, keep: true, fn: missionsMenu }, { label: '🎣 Fish journal', ghost: true, keep: true, fn: fishMenu }, { label: '💾 Save & transfer', ghost: true, keep: true, fn: saveMenu }, { label: '🏠 Unstuck: go to church', ghost: true, fn: unstuck }, { label: '🏆 Achievements', ghost: true, keep: true, fn: achMenu }, { label: '📷 Photo mode', ghost: true, keep: true, fn: openPhoto }, { label: '🎨 Garage', ghost: true, keep: true, fn: openGarage }, { label: '🍇 Fruit of the Spirit', ghost: true, keep: true, fn: fruitMenu }, { label: '📅 Daily', ghost: true, keep: true, fn: dailyMenu }, { label: '📜 Scroll journal', ghost: true, keep: true, fn: journalMenu }, { label: '🌐 Play online', ghost: true, keep: true, fn: onlineMenu }, { label: '👤 Edit character', ghost: true, keep: true, fn: () => { closeModal(); openCreator(false); } }, { label: 'New game', ghost: true, keep: true, fn: confirmNew }], { cls: 'menu' });
+    [{ label: 'Resume' }, { label: '❓ How to play', ghost: true, keep: true, fn: helpMenu }, { label: '⚙️ Settings', ghost: true, keep: true, fn: settingsMenu }, { label: '⭐ Missions', ghost: true, keep: true, fn: missionsMenu }, { label: '📖 Bible Book', ghost: true, keep: true, fn: bibleBook }, { label: '🎣 Fish journal', ghost: true, keep: true, fn: fishMenu }, { label: '💾 Save & transfer', ghost: true, keep: true, fn: saveMenu }, { label: '🏠 Unstuck: go to church', ghost: true, fn: unstuck }, { label: '🏆 Achievements', ghost: true, keep: true, fn: achMenu }, { label: '📷 Photo mode', ghost: true, keep: true, fn: openPhoto }, { label: '🎨 Garage', ghost: true, keep: true, fn: openGarage }, { label: '🍇 Fruit of the Spirit', ghost: true, keep: true, fn: fruitMenu }, { label: '📅 Daily', ghost: true, keep: true, fn: dailyMenu }, { label: '📜 Scroll journal', ghost: true, keep: true, fn: journalMenu }, { label: '🌐 Play online', ghost: true, keep: true, fn: onlineMenu }, { label: '👤 Edit character', ghost: true, keep: true, fn: () => { closeModal(); openCreator(false); } }, { label: 'New game', ghost: true, keep: true, fn: confirmNew }], { cls: 'menu' });
   const card = $('card');
   card.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { if (settings.quality === b.dataset.q) return; settings.quality = b.dataset.q; store.set('ks-settings', settings); saveGame(); location.reload(); });
   card.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { settings.time = b.dataset.t; store.set('ks-settings', settings); if (settings.time === 'day') hour = 11; if (settings.time === 'night') hour = 22; pauseMenu(); });
@@ -1746,6 +1820,7 @@ function settingsMenu() {
     <div class="row"><span>Master volume</span><div><input type="range" id="sMas" min="0" max="1" step="0.05" value="${settings.master ?? 1}" aria-label="Master volume"></div></div>
     <div class="row"><span>Music volume</span><div><input type="range" id="sMus" min="0" max="1" step="0.05" value="${settings.music}" aria-label="Music volume"></div></div>
     <div class="row"><span>Music on foot</span><div>${chip('sFoot', settings.footMusic)}</div></div>
+    <div class="row"><span>Character voices</span><div>${voice.available ? chip('sVoice', settings.voices !== false) : '<span class="small">not supported on this device</span>'}</div></div>
     <h3 class="sub">Camera &amp; controls</h3>
     <div class="row"><span>Look sensitivity</span><div><input type="range" id="sSens" min="0.4" max="2" step="0.1" value="${settings.sens || 1}" aria-label="Look sensitivity"></div></div>
     <div class="row"><span>Field of view</span><div><input type="range" id="sFov" min="50" max="80" step="1" value="${settings.fov || 62}" aria-label="Field of view"></div></div>
@@ -1761,6 +1836,7 @@ function settingsMenu() {
   const save = () => { store.set('ks-settings', settings); applySettings(); };
   const tog = (id, fn) => $(id).onclick = () => { fn(); save(); settingsMenu(); };
   tog('sSnd', () => { settings.sound = !settings.sound; audio.setMuted(!settings.sound); });
+  if (voice.available) tog('sVoice', () => { settings.voices = settings.voices === false; voice.setOn(settings.voices); });
   tog('sFoot', () => { settings.footMusic = !settings.footMusic; audio.footMusic = settings.footMusic; });
   tog('sInv', () => settings.invert = !settings.invert); tog('sShk', () => settings.shake = settings.shake === false);
   tog('sLefty', () => settings.lefty = !settings.lefty); tog('sBig', () => settings.bigButtons = !settings.bigButtons);
@@ -1966,6 +2042,8 @@ function missionsMenu() {
 }
 /* ---------------- achievements ---------------- */
 const ACH = [
+  { id: 'quiz5', e: '🎓', n: 'Bible Scholar', d: 'Get a perfect score on 5 quizzes', c: () => Object.values(S.quiz || {}).filter(v => v >= 3).length >= 5 },
+  { id: 'verse5', e: '📖', n: 'Hidden in My Heart', d: 'Learn 5 memory verses', c: () => Object.keys(S.learned || {}).length >= 5 },
   { id: 'deed1', e: '🌱', n: 'First Fruits', d: 'Help someone with a bubble', c: () => S.deeds >= 1 },
   { id: 'deed25', e: '🧂', n: 'Salt of the Earth', d: 'Do 25 good deeds', c: () => S.deeds >= 25 },
   { id: 'deed100', e: '🕯️', n: 'Light of the World', d: 'Do 100 good deeds', c: () => S.deeds >= 100 },
@@ -2031,7 +2109,7 @@ function reportError(e, where) {
     if (errSeen.has(msg) || errSent >= 5 || location.hostname === 'localhost') return; errSeen.add(msg); errSent++;
     const str = v => ({ stringValue: String(v).slice(0, 300) });
     fetch('https://firestore.googleapis.com/v1/projects/kingdom-streetz/databases/(default)/documents/errors', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-      body: JSON.stringify({ fields: { msg: str(msg), at: str(at), where: str(where), mission: str(M ? M.def.id : ''), quality: str(settings.quality), device: str(navigator.userAgent), screen: str(innerWidth + 'x' + innerHeight), version: str('v21'), time: { timestampValue: new Date().toISOString() } } }) }).catch(() => { });
+      body: JSON.stringify({ fields: { msg: str(msg), at: str(at), where: str(where), mission: str(M ? M.def.id : ''), quality: str(settings.quality), device: str(navigator.userAgent), screen: str(innerWidth + 'x' + innerHeight), version: str('v22'), time: { timestampValue: new Date().toISOString() } } }) }).catch(() => { });
   } catch (x) { }
 }
 addEventListener('error', e => reportError(e.error || e.message, 'window'));
@@ -2090,4 +2168,4 @@ $('loading').remove();
 title();
 requestAnimationFrame(frame);
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai') && !location.hostname.includes('claudeusercontent')) navigator.serviceWorker.register('sw.js').catch(() => { });
-window.__ks = { Wd,  P, cars, peds, NPC, MISSIONS, startMission, S, get M() { return M; }, keys, sim(sec) { for (let i = 0; i < sec * 60; i++) update(1 / 60, i / 60); syncVisuals(1 / 60, 0); updateCamera(1); }, act() { actionQ = true; update(1 / 60, 0); }, enterCar, exitCar, objective, missionsMenu, helpMenu, GARDEN, saveMenu, unstuck, updateGarden, get gardenT() { return gardenT; }, settingsMenu, toggleAuto, adoptMenu, startFishing, reelIn, fishing, get pet() { return pet; }, get autopilot() { return autopilot; }, DISC, harbourBoat, thomasBoat, SWIMMERS, SHOAL, PIER_END, SEAW, ORBS, get waterMission() { return waterMission; }, openGarage, openPhoto, closePhoto, myCar, renderer, get photo() { return photo; }, weather, COIN, WALL, ANIMALS, achMenu, ACH, candidate, endCine, get cine() { return cine; }, curStep, coachCar, ambCar, npcs, done, DOORS, get paused() { return paused; } };
+window.__ks = { Wd, completeMission, runQuiz, verseGame, bibleBook,  P, cars, peds, NPC, MISSIONS, startMission, S, get M() { return M; }, keys, sim(sec) { for (let i = 0; i < sec * 60; i++) update(1 / 60, i / 60); syncVisuals(1 / 60, 0); updateCamera(1); }, act() { actionQ = true; update(1 / 60, 0); }, enterCar, exitCar, objective, missionsMenu, helpMenu, GARDEN, saveMenu, unstuck, updateGarden, get gardenT() { return gardenT; }, settingsMenu, toggleAuto, adoptMenu, startFishing, reelIn, fishing, get pet() { return pet; }, get autopilot() { return autopilot; }, DISC, harbourBoat, thomasBoat, SWIMMERS, SHOAL, PIER_END, SEAW, ORBS, get waterMission() { return waterMission; }, openGarage, openPhoto, closePhoto, myCar, renderer, get photo() { return photo; }, weather, COIN, WALL, ANIMALS, achMenu, ACH, candidate, endCine, get cine() { return cine; }, curStep, coachCar, ambCar, npcs, done, DOORS, get paused() { return paused; } };
